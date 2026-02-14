@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nova — AI Presence</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@200;300;400;600&family=JetBrains+Mono:wght@300;400&display=swap');
+
+  *,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+
+  :root {
+    --bg: #07080e;
+    --surface: rgba(255,255,255,0.03);
+    --border: rgba(255,255,255,0.06);
+    --text-dim: rgba(255,255,255,0.35);
+    --text-mid: rgba(255,255,255,0.6);
+    --text-bright: rgba(255,255,255,0.9);
+  }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text-bright);
+    font-family: 'Outfit', sans-serif;
+    font-weight: 300;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+
+  /* Ambient background grain */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* Vignette */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(ellipse at center, transparent 40%, var(--bg) 100%);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  canvas {
+    position: relative;
+    z-index: 2;
+  }
+
+  /* State label */
+  .state-label {
+    position: relative;
+    z-index: 3;
+    margin-top: 48px;
+    text-align: center;
+  }
+
+  .state-label h2 {
+    font-family: 'Outfit', sans-serif;
+    font-weight: 200;
+    font-size: 14px;
+    letter-spacing: 0.35em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+    transition: color 1.2s ease;
+  }
+
+  .state-label .state-name {
+    font-family: 'Outfit', sans-serif;
+    font-weight: 600;
+    font-size: 22px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    transition: color 1.2s ease;
+  }
+
+  /* Controls */
+  .controls {
+    position: fixed;
+    bottom: 40px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 6px;
+    z-index: 10;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    padding: 6px;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+  }
+
+  .controls button {
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 400;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border: 1px solid transparent;
+    border-radius: 100px;
+    padding: 10px 22px;
+    cursor: pointer;
+    background: transparent;
+    color: var(--text-dim);
+    transition: all 0.5s cubic-bezier(0.23, 1, 0.32, 1);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .controls button:hover {
+    color: var(--text-mid);
+    background: rgba(255,255,255,0.04);
+  }
+
+  .controls button.active {
+    color: var(--text-bright);
+    background: rgba(255,255,255,0.08);
+    border-color: var(--border);
+  }
+
+  .controls button.active::before {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 20px;
+    height: 2px;
+    border-radius: 2px;
+    transition: background 1s ease;
+  }
+
+  .controls button[data-state="idle"].active::before { background: #5b6abf; }
+  .controls button[data-state="listening"].active::before { background: #3ec9c9; }
+  .controls button[data-state="thinking"].active::before { background: #e08a3e; }
+  .controls button[data-state="speaking"].active::before { background: #a855f7; }
+
+  /* Integration note */
+  .note {
+    position: fixed;
+    top: 28px;
+    right: 32px;
+    z-index: 10;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 300;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+    max-width: 260px;
+    text-align: right;
+    line-height: 1.6;
+    opacity: 0.6;
+  }
+
+  .note span {
+    color: var(--text-mid);
+  }
+
+  /* Title */
+  .title {
+    position: fixed;
+    top: 28px;
+    left: 32px;
+    z-index: 10;
+  }
+
+  .title h1 {
+    font-family: 'Outfit', sans-serif;
+    font-weight: 200;
+    font-size: 18px;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+  }
+
+  .title p {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    color: rgba(255,255,255,0.15);
+    letter-spacing: 0.05em;
+    margin-top: 4px;
+  }
+</style>
+</head>
+<body>
+
+<div class="title">
+  <h1>Nova</h1>
+  <p>ai presence indicator</p>
+</div>
+
+<div class="note">
+  <span>integration:</span> replace buttons with<br>
+  Web Audio API AnalyserNode to drive<br>
+  waveAmplitude + pulseSpeed from<br>
+  mic input or TTS output
+</div>
+
+<canvas id="nova"></canvas>
+
+<div class="state-label">
+  <h2>current state</h2>
+  <div class="state-name" id="stateDisplay">Idle</div>
+</div>
+
+<div class="controls">
+  <button data-state="idle" class="active">Idle</button>
+  <button data-state="listening">Listening</button>
+  <button data-state="thinking">Thinking</button>
+  <button data-state="speaking">Speaking</button>
+</div>
+
+<script>
+// ─────────────────────────────────────────────
+// Nova — AI Presence Indicator
+// ─────────────────────────────────────────────
+
+const canvas = document.getElementById('nova');
+const ctx = canvas.getContext('2d');
+
+// ── Hi-DPI setup ──
+let W, H, dpr;
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ── State definitions ──
+const STATES = {
+  idle: {
+    colors: { core: [58, 52, 140], mid: [75, 68, 180], outer: [91, 106, 191], glow: [70, 60, 170] },
+    radius: 110,
+    waveAmplitude: 4,
+    waveFrequency: 3,
+    waveSpeed: 0.4,
+    pulseSpeed: 0.8,
+    pulseAmount: 0.03,
+    particleCount: 40,
+    particleSpeed: 0.3,
+    particleSpread: 180,
+    particleSize: 1.2,
+    ringCount: 2,
+    ringSpeed: 0.15,
+    ringOpacity: 0.08,
+    ringWidth: 0.6,
+    glowIntensity: 0.3,
+    glowSize: 1.8,
+    rotationSpeed: 0.1,
+    noiseAmount: 2,
+  },
+  listening: {
+    colors: { core: [30, 160, 160], mid: [40, 190, 190], outer: [62, 201, 201], glow: [40, 180, 180] },
+    radius: 120,
+    waveAmplitude: 10,
+    waveFrequency: 5,
+    waveSpeed: 1.2,
+    pulseSpeed: 1.5,
+    pulseAmount: 0.05,
+    particleCount: 70,
+    particleSpeed: 0.7,
+    particleSpread: 200,
+    particleSize: 1.5,
+    ringCount: 3,
+    ringSpeed: 0.4,
+    ringOpacity: 0.12,
+    ringWidth: 0.8,
+    glowIntensity: 0.5,
+    glowSize: 2.2,
+    rotationSpeed: 0.25,
+    noiseAmount: 5,
+  },
+  thinking: {
+    colors: { core: [190, 110, 30], mid: [224, 138, 62], outer: [230, 160, 60], glow: [210, 120, 40] },
+    radius: 85,
+    waveAmplitude: 7,
+    waveFrequency: 7,
+    waveSpeed: 2.0,
+    pulseSpeed: 2.5,
+    pulseAmount: 0.04,
+    particleCount: 55,
+    particleSpeed: 1.2,
+    particleSpread: 140,
+    particleSize: 1.0,
+    ringCount: 4,
+    ringSpeed: 0.8,
+    ringOpacity: 0.15,
+    ringWidth: 0.5,
+    glowIntensity: 0.45,
+    glowSize: 1.6,
+    rotationSpeed: 0.6,
+    noiseAmount: 4,
+  },
+  speaking: {
+    colors: { core: [138, 50, 220], mid: [168, 85, 247], outer: [190, 120, 255], glow: [150, 60, 230] },
+    radius: 135,
+    waveAmplitude: 22,
+    waveFrequency: 4,
+    waveSpeed: 1.8,
+    pulseSpeed: 2.0,
+    pulseAmount: 0.08,
+    particleCount: 120,
+    particleSpeed: 1.5,
+    particleSpread: 260,
+    particleSize: 1.8,
+    ringCount: 5,
+    ringSpeed: 0.6,
+    ringOpacity: 0.2,
+    ringWidth: 1.0,
+    glowIntensity: 0.7,
+    glowSize: 2.8,
+    rotationSpeed: 0.35,
+    noiseAmount: 8,
+  }
+};
+
+// ── Current interpolated values ──
+let current = JSON.parse(JSON.stringify(STATES.idle));
+let targetState = 'idle';
+const LERP_SPEED = 0.025;
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function lerpColor(a, b, t) { return a.map((v, i) => lerp(v, b[i], t)); }
+
+function interpolateState(dt) {
+  const target = STATES[targetState];
+  const t = LERP_SPEED;
+
+  // Colors
+  for (const key of ['core', 'mid', 'outer', 'glow']) {
+    current.colors[key] = lerpColor(current.colors[key], target.colors[key], t);
+  }
+
+  // Numeric values
+  const numKeys = [
+    'radius','waveAmplitude','waveFrequency','waveSpeed','pulseSpeed','pulseAmount',
+    'particleCount','particleSpeed','particleSpread','particleSize',
+    'ringCount','ringSpeed','ringOpacity','ringWidth',
+    'glowIntensity','glowSize','rotationSpeed','noiseAmount'
+  ];
+  for (const key of numKeys) {
+    current[key] = lerp(current[key], target[key], t);
+  }
+}
+
+// ── Particle system ──
+const MAX_PARTICLES = 150;
+const particles = [];
+
+class Particle {
+  constructor() { this.reset(); }
+  reset() {
+    this.angle = Math.random() * Math.PI * 2;
+    this.dist = current.radius + 20 + Math.random() * current.particleSpread;
+    this.speed = (0.5 + Math.random() * 0.5) * current.particleSpeed;
+    this.size = (0.5 + Math.random() * 0.8) * current.particleSize;
+    this.opacity = 0.1 + Math.random() * 0.5;
+    this.orbitTilt = (Math.random() - 0.5) * 0.6;
+    this.phase = Math.random() * Math.PI * 2;
+    this.life = 1;
+    this.decay = 0.0005 + Math.random() * 0.001;
+    this.wobble = Math.random() * 3;
+  }
+  update(time) {
+    this.angle += this.speed * 0.008;
+    this.life -= this.decay;
+    const breathe = Math.sin(time * 0.5 + this.phase) * this.wobble;
+    this.currentDist = this.dist + breathe;
+    if (this.life <= 0) this.reset();
+  }
+  draw(cx, cy, time) {
+    const x = cx + Math.cos(this.angle) * this.currentDist;
+    const tiltedY = Math.sin(this.angle) * this.currentDist * (1 - Math.abs(this.orbitTilt));
+    const y = cy + tiltedY;
+    const alpha = this.opacity * this.life * Math.min(1, this.life * 3);
+    const c = current.colors.outer;
+    ctx.beginPath();
+    ctx.arc(x, y, this.size, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${alpha})`;
+    ctx.fill();
+  }
+}
+
+for (let i = 0; i < MAX_PARTICLES; i++) particles.push(new Particle());
+
+// ── Simplex-ish noise (fast 2D) ──
+function noise2D(x, y) {
+  const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+  return (s - Math.floor(s)) * 2 - 1;
+}
+
+function smoothNoise(x, y) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const n00 = noise2D(ix, iy);
+  const n10 = noise2D(ix+1, iy);
+  const n01 = noise2D(ix, iy+1);
+  const n11 = noise2D(ix+1, iy+1);
+  return lerp(lerp(n00,n10,sx), lerp(n01,n11,sx), sy);
+}
+
+// ── Drawing functions ──
+
+function drawGlow(cx, cy, time) {
+  const r = current.radius * current.glowSize;
+  const pulse = 1 + Math.sin(time * current.pulseSpeed) * 0.08;
+  const c = current.colors.glow;
+  const intensity = current.glowIntensity;
+
+  // Multi-layer glow
+  for (let layer = 3; layer >= 0; layer--) {
+    const lr = r * (1 + layer * 0.5) * pulse;
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, lr);
+    const a = intensity * (0.12 - layer * 0.025);
+    grad.addColorStop(0, `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`);
+    grad.addColorStop(0.4, `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a * 0.5})`);
+    grad.addColorStop(1, `rgba(${c[0]|0},${c[1]|0},${c[2]|0},0)`);
+    ctx.beginPath();
+    ctx.arc(cx, cy, lr, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+}
+
+function drawOrb(cx, cy, time) {
+  const baseR = current.radius;
+  const pulse = 1 + Math.sin(time * current.pulseSpeed) * current.pulseAmount;
+  const r = baseR * pulse;
+  const rotation = time * current.rotationSpeed;
+
+  // Organic wave-distorted orb via polygon
+  const segments = 180;
+  const points = [];
+
+  for (let i = 0; i <= segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+
+    // Multi-frequency wave distortion
+    let dist = r;
+    const wf = current.waveFrequency;
+    const wa = current.waveAmplitude;
+    dist += Math.sin(a * wf + time * current.waveSpeed) * wa;
+    dist += Math.sin(a * (wf * 1.7) - time * current.waveSpeed * 0.7) * wa * 0.4;
+    dist += Math.sin(a * (wf * 0.5) + time * current.waveSpeed * 1.3) * wa * 0.25;
+
+    // Noise distortion
+    const nx = Math.cos(a + rotation) * 2;
+    const ny = Math.sin(a + rotation) * 2 + time * 0.2;
+    dist += smoothNoise(nx, ny) * current.noiseAmount;
+
+    points.push({
+      x: cx + Math.cos(a) * dist,
+      y: cy + Math.sin(a) * dist,
+      dist
+    });
+  }
+
+  // Core gradient fill
+  const coreC = current.colors.core;
+  const midC = current.colors.mid;
+  const outerC = current.colors.outer;
+
+  const grad = ctx.createRadialGradient(cx - r*0.15, cy - r*0.15, r * 0.05, cx, cy, r * 1.1);
+  grad.addColorStop(0, `rgba(${(coreC[0]+60)|0},${(coreC[1]+60)|0},${(coreC[2]+60)|0},1)`);
+  grad.addColorStop(0.3, `rgba(${coreC[0]|0},${coreC[1]|0},${coreC[2]|0},0.95)`);
+  grad.addColorStop(0.65, `rgba(${midC[0]|0},${midC[1]|0},${midC[2]|0},0.85)`);
+  grad.addColorStop(1, `rgba(${outerC[0]|0},${outerC[1]|0},${outerC[2]|0},0.5)`);
+
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const cpx = (prev.x + curr.x) / 2;
+    const cpy = (prev.y + curr.y) / 2;
+    ctx.quadraticCurveTo(prev.x, prev.y, cpx, cpy);
+  }
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Inner specular highlight
+  const specGrad = ctx.createRadialGradient(cx - r*0.25, cy - r*0.3, 0, cx - r*0.1, cy - r*0.15, r * 0.7);
+  specGrad.addColorStop(0, `rgba(255,255,255,0.12)`);
+  specGrad.addColorStop(0.5, `rgba(255,255,255,0.03)`);
+  specGrad.addColorStop(1, `rgba(255,255,255,0)`);
+  ctx.fillStyle = specGrad;
+  ctx.fill();
+
+  // Edge rim light
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  const rimGrad = ctx.createRadialGradient(cx, cy, r * 0.7, cx, cy, r * 1.05);
+  rimGrad.addColorStop(0, `rgba(${outerC[0]|0},${outerC[1]|0},${outerC[2]|0},0)`);
+  rimGrad.addColorStop(0.85, `rgba(${outerC[0]|0},${outerC[1]|0},${outerC[2]|0},0.08)`);
+  rimGrad.addColorStop(1, `rgba(${outerC[0]|0},${outerC[1]|0},${outerC[2]|0},0.25)`);
+
+  ctx.beginPath();
+  ctx.moveTo(points[0].x, points[0].y);
+  for (let i = 1; i < points.length; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    ctx.quadraticCurveTo(prev.x, prev.y, (prev.x + curr.x)/2, (prev.y + curr.y)/2);
+  }
+  ctx.closePath();
+  ctx.fillStyle = rimGrad;
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawRings(cx, cy, time) {
+  const ringCount = Math.round(current.ringCount);
+  const c = current.colors.outer;
+
+  for (let i = 0; i < ringCount; i++) {
+    const phase = (i / ringCount) * Math.PI;
+    const orbitR = current.radius + 30 + i * 25;
+    const tilt = 0.15 + i * 0.12;
+    const rotSpeed = current.ringSpeed * (i % 2 === 0 ? 1 : -0.7);
+    const rot = time * rotSpeed + phase;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.scale(1, tilt);
+
+    const wobble = Math.sin(time * 0.5 + i) * 0.02;
+
+    ctx.beginPath();
+    ctx.ellipse(0, 0, orbitR, orbitR * (1 + wobble), 0, 0, Math.PI * 2);
+    ctx.strokeStyle = `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${current.ringOpacity})`;
+    ctx.lineWidth = current.ringWidth;
+    ctx.stroke();
+
+    // Dashed secondary ring
+    if (current.ringOpacity > 0.08) {
+      ctx.beginPath();
+      ctx.setLineDash([3, 8 + i * 3]);
+      ctx.ellipse(0, 0, orbitR + 6, (orbitR + 6) * (1 + wobble), 0, 0, Math.PI * 2);
+      ctx.strokeStyle = `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${current.ringOpacity * 0.4})`;
+      ctx.lineWidth = current.ringWidth * 0.5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.restore();
+  }
+}
+
+function drawParticles(cx, cy, time) {
+  const count = Math.round(current.particleCount);
+  for (let i = 0; i < Math.min(count, MAX_PARTICLES); i++) {
+    particles[i].update(time);
+    particles[i].draw(cx, cy, time);
+  }
+}
+
+// ── Main loop ──
+let lastTime = 0;
+
+function frame(timestamp) {
+  const time = timestamp * 0.001;
+  const dt = time - lastTime;
+  lastTime = time;
+
+  interpolateState(dt);
+
+  ctx.clearRect(0, 0, W, H);
+
+  const cx = W / 2;
+  const cy = H / 2 - 30;
+
+  // Draw layers back to front
+  drawGlow(cx, cy, time);
+  drawRings(cx, cy, time);
+  drawParticles(cx, cy, time);
+  drawOrb(cx, cy, time);
+
+  // Update state name color
+  const c = current.colors.outer;
+  document.getElementById('stateDisplay').style.color =
+    `rgb(${c[0]|0},${c[1]|0},${c[2]|0})`;
+
+  requestAnimationFrame(frame);
+}
+
+requestAnimationFrame(frame);
+
+// ── Button controls ──
+const buttons = document.querySelectorAll('.controls button');
+const stateDisplay = document.getElementById('stateDisplay');
+
+buttons.forEach(btn => {
+  btn.addEventListener('click', () => {
+    const state = btn.dataset.state;
+    targetState = state;
+    stateDisplay.textContent = state.charAt(0).toUpperCase() + state.slice(1);
+    buttons.forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  });
+});
+
+// ── Keyboard shortcuts ──
+document.addEventListener('keydown', (e) => {
+  const map = { '1': 'idle', '2': 'listening', '3': 'thinking', '4': 'speaking' };
+  if (map[e.key]) {
+    targetState = map[e.key];
+    stateDisplay.textContent = map[e.key].charAt(0).toUpperCase() + map[e.key].slice(1);
+    buttons.forEach(b => {
+      b.classList.toggle('active', b.dataset.state === map[e.key]);
+    });
+  }
+});
+</script>
+</body>
+</html>
