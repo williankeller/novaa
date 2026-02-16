@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { NovaStateName } from '../engine/states';
+import type { AudioAnalyser } from '../hooks/useAudioAnalyser';
 import { STATES, createSmoothedState } from '../engine/states';
 import { createParticles } from '../engine/particles';
 import { updateSmoothed, drawFrame } from '../engine/renderer';
@@ -7,16 +8,18 @@ import './NovaOrb.css';
 
 interface NovaOrbProps {
   state: NovaStateName;
+  audioRef?: React.RefObject<AudioAnalyser | null>;
+  onClick?: () => void;
 }
 
-export default function NovaOrb({ state }: NovaOrbProps) {
+export default function NovaOrb({ state, audioRef, onClick }: NovaOrbProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef(0);
   const tRef = useRef(0);
   const stateRef = useRef<NovaStateName>(state);
   const smRef = useRef(createSmoothedState());
   const colRef = useRef([...STATES.idle.colors]);
-  const partRef = useRef(createParticles(70));
+  const partRef = useRef(createParticles(15));
   const dimRef = useRef({ w: 800, h: 600 });
 
   // Sync prop to ref
@@ -31,7 +34,7 @@ export default function NovaOrb({ state }: NovaOrbProps) {
     if (!ctx) return;
 
     const resize = () => {
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const p = canvas.parentElement;
       const w = p ? p.clientWidth : window.innerWidth;
       const h = p ? p.clientHeight : window.innerHeight;
@@ -60,8 +63,44 @@ export default function NovaOrb({ state }: NovaOrbProps) {
       const sm = smRef.current;
       const colors = colRef.current;
 
+      // Lerp smoothed values toward target (clean, no audio contamination)
       updateSmoothed(sm, target, colors);
+
+      // Compute audio boost as a temporary overlay — does NOT mutate sm
+      let audioBoost = { waveAmp: 0, glow: 0, pulse: 0, waveSpd: 0 };
+      if (audioRef?.current) {
+        const amp = audioRef.current.getAmplitude();
+        const freq = audioRef.current.getFrequency();
+        if (stateRef.current === 'listening') {
+          audioBoost = {
+            waveAmp: amp * 0.8,
+            glow: amp * 0.05,
+            pulse: amp * 0.002,
+            waveSpd: freq * 0.002,
+          };
+        } else {
+          audioBoost = {
+            waveAmp: amp * 5,
+            glow: amp * 0.15,
+            pulse: amp * 0.01,
+            waveSpd: freq * 0.008,
+          };
+        }
+      }
+
+      // Temporarily apply boost for this frame only
+      sm.waveAmp += audioBoost.waveAmp;
+      sm.glow += audioBoost.glow;
+      sm.pulse += audioBoost.pulse;
+      sm.waveSpd += audioBoost.waveSpd;
+
       drawFrame(ctx, w, h, t, sm, colors, target, partRef.current);
+
+      // Remove boost so sm stays clean for the next lerp
+      sm.waveAmp -= audioBoost.waveAmp;
+      sm.glow -= audioBoost.glow;
+      sm.pulse -= audioBoost.pulse;
+      sm.waveSpd -= audioBoost.waveSpd;
 
       frameRef.current = requestAnimationFrame(draw);
     };
@@ -74,5 +113,5 @@ export default function NovaOrb({ state }: NovaOrbProps) {
     };
   }, []);
 
-  return <canvas ref={canvasRef} className="nova-canvas" />;
+  return <canvas ref={canvasRef} className="nova-canvas" onClick={onClick} />;
 }

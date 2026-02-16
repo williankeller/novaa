@@ -6,6 +6,7 @@ export interface ParticleData {
   o: number;
   ph: number;
   tilt: number;
+  z: number;
 }
 
 export function createParticles(count: number): ParticleData[] {
@@ -19,6 +20,7 @@ export function createParticles(count: number): ParticleData[] {
       o: 0.2 + Math.random() * 0.6,
       ph: Math.random() * Math.PI * 2,
       tilt: (Math.random() - 0.5) * 0.6,
+      z: Math.random(),
     });
   }
   return particles;
