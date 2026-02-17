@@ -17,7 +17,15 @@ export function useSpeechRecognition({ onFinalTranscript }: UseSpeechRecognition
 
   const start = useCallback(() => {
     console.log('[STT] start() called, SRClass:', !!SRClass, 'existing rec:', !!recRef.current);
-    if (!SRClass || recRef.current) return;
+    if (!SRClass) return;
+
+    // Force-kill previous instance if it's still lingering
+    if (recRef.current) {
+      console.log('[STT] clearing stale recognition instance');
+      try { recRef.current.abort(); } catch {}
+      recRef.current = null;
+    }
+
     const rec = new SRClass();
     rec.lang = 'en-US';
     rec.interimResults = true;

@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react';
 import type { NovaStateName } from '../engine/states';
 import type { AudioAnalyser } from '../hooks/useAudioAnalyser';
 import { STATES, createSmoothedState } from '../engine/states';
-import { createParticles } from '../engine/particles';
 import { updateSmoothed, drawFrame } from '../engine/renderer';
 import './NovaOrb.css';
 
@@ -19,7 +18,6 @@ export default function NovaOrb({ state, audioRef, onClick }: NovaOrbProps) {
   const stateRef = useRef<NovaStateName>(state);
   const smRef = useRef(createSmoothedState());
   const colRef = useRef([...STATES.idle.colors]);
-  const partRef = useRef(createParticles(15));
   const dimRef = useRef({ w: 800, h: 600 });
 
   // Sync prop to ref
@@ -94,7 +92,7 @@ export default function NovaOrb({ state, audioRef, onClick }: NovaOrbProps) {
       sm.pulse += audioBoost.pulse;
       sm.waveSpd += audioBoost.waveSpd;
 
-      drawFrame(ctx, w, h, t, sm, colors, target, partRef.current);
+      drawFrame(ctx, w, h, t, sm, colors, target);
 
       // Remove boost so sm stays clean for the next lerp
       sm.waveAmp -= audioBoost.waveAmp;

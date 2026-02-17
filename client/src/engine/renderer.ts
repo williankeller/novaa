@@ -1,6 +1,5 @@
 import { rgbString, lerpHexColor, lerp, smoothNoise } from './math';
 import type { StateConfig, SmoothedState } from './states';
-import type { ParticleData } from './particles';
 
 const LERP_RATE = 0.05;
 const TWO_PI = Math.PI * 2;
@@ -53,18 +52,24 @@ export function drawFrame(
   sm: SmoothedState,
   colors: string[],
   target: StateConfig,
-  particles: ParticleData[],
 ): void {
   const baseCx = w / 2;
   const baseCy = h / 2;
   const minD = Math.min(w, h);
 
-  const R = minD * sm.baseR + Math.sin(t * sm.pulseSpd) * minD * sm.pulse;
+  // Ambient breathing — slow layered sine waves for organic feel
+  const breath1 = Math.sin(t * 0.003) * 0.5 + 0.5; // 0..1, very slow
+  const breath2 = Math.sin(t * 0.0017 + 1.3) * 0.5 + 0.5; // offset phase
+  const breathScale = 1 + (breath1 * 0.008 + breath2 * 0.005); // subtle size shift
+
+  const R = minD * sm.baseR * breathScale + Math.sin(t * sm.pulseSpd) * minD * sm.pulse;
   sm.rotAngle += sm.rot;
   const rot = sm.rotAngle;
 
-  const cx = baseCx + Math.sin(t * 0.007) * 3 + Math.sin(t * 0.013) * 2;
-  const cy = baseCy + Math.cos(t * 0.009) * 2.5 + Math.cos(t * 0.011) * 1.5;
+  // Gentle wandering center — breathes position too
+  const drift = 4 + breath1 * 3;
+  const cx = baseCx + Math.sin(t * 0.005) * drift + Math.sin(t * 0.011) * 2;
+  const cy = baseCy + Math.cos(t * 0.007) * drift + Math.cos(t * 0.009) * 1.5;
 
   // Pre-compute rgbStrings once per frame (4 colors used everywhere)
   const c0 = rgbString(colors[0]);
@@ -87,10 +92,11 @@ export function drawFrame(
   ctx.fillRect(0, 0, w, h);
   ctx.globalAlpha = 1;
 
-  // Atmospheric glow
+  // Atmospheric glow — breathes with ambient cycle
+  const glowBreath = sm.glow * (1 + breath1 * 0.15 + breath2 * 0.1);
   const atm = ctx.createRadialGradient(cx, cy, R * 0.3, cx, cy, R * 3.5);
-  atm.addColorStop(0, `rgba(${c0},${sm.glow * 0.1})`);
-  atm.addColorStop(0.5, `rgba(${c1},${sm.glow * 0.04})`);
+  atm.addColorStop(0, `rgba(${c0},${glowBreath * 0.1})`);
+  atm.addColorStop(0.5, `rgba(${c1},${glowBreath * 0.04})`);
   atm.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = atm;
   ctx.fillRect(0, 0, w, h);
@@ -98,55 +104,14 @@ export function drawFrame(
   ctx.save();
   ctx.translate(cx, cy);
 
-  drawParticles(ctx, R, t, sm, cs, particles);
-  drawOrb(ctx, R, t, sm, cs);
+  //drawOrb(ctx, R, t, sm, cs);
   drawWaves(ctx, R, t, rot, sm, cs, target);
   drawBlobs(ctx, R, t, sm, cs);
   drawSpecular(ctx, R, sm);
-  drawEdgeGlow(ctx, R, sm, cs);
+  //drawEdgeGlow(ctx, R, sm, cs);
   drawBloom(ctx, R, sm, cs);
 
   ctx.restore();
-}
-
-function drawParticles(
-  ctx: CanvasRenderingContext2D,
-  R: number,
-  t: number,
-  sm: SmoothedState,
-  cs: string[],
-  particles: ParticleData[],
-): void {
-  // Sort in-place (particles z-values are stable, insertion sort is O(n) for nearly-sorted)
-  for (let i = 1; i < particles.length; i++) {
-    const key = particles[i];
-    let j = i - 1;
-    while (j >= 0 && particles[j].z > key.z) {
-      particles[j + 1] = particles[j];
-      j--;
-    }
-    particles[j + 1] = key;
-  }
-
-  for (let i = 0; i < particles.length; i++) {
-    const p = particles[i];
-    p.a += p.s * (1 + sm.waveAmp * 0.05);
-    const pD = R * (p.d + Math.sin(t * 0.02 + p.ph) * 0.15);
-    const px = Math.cos(p.a) * pD;
-    const py =
-      Math.sin(p.a) * pD * Math.cos(p.tilt) +
-      Math.sin(t * 0.01 + p.ph) * pD * 0.1;
-
-    const depthSize = 0.4 + p.z * 0.9;
-    const depthAlpha = 0.3 + p.z * 0.7;
-
-    const pa = p.o * sm.glow * (0.5 + 0.5 * Math.sin(t * 0.03 + p.ph)) * depthAlpha;
-    const ps = p.sz * (1 + Math.sin(t * 0.02 + p.ph) * 0.3) * depthSize;
-    ctx.beginPath();
-    ctx.arc(px, py, ps, 0, TWO_PI);
-    ctx.fillStyle = `rgba(${cs[Math.floor(p.ph) % 4]},${pa})`;
-    ctx.fill();
-  }
 }
 
 function drawOrb(
