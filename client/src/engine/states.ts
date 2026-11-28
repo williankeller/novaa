@@ -74,7 +74,15 @@ export interface SmoothedState {
   waveAmp: number;
   glow: number;
   rot: number;
+  /**
+   * Accumulated angles. Speeds change when the state changes, so these are
+   * integrated frame by frame (angle += speed × dt) rather than computed as
+   * time × speed, which would make the orb jump or spin backwards whenever
+   * a speed eases, by an amount that grows the longer the orb has been running.
+   */
   rotAngle: number;
+  wavePhase: number;
+  pulsePhase: number;
 }
 
 export function createSmoothedState(): SmoothedState {
@@ -87,6 +95,8 @@ export function createSmoothedState(): SmoothedState {
     glow: STATES.idle.glow,
     rot: STATES.idle.rot,
     rotAngle: 0,
+    wavePhase: 0,
+    pulsePhase: 0,
   };
 }
 

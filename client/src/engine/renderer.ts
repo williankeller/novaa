@@ -22,8 +22,9 @@ for (let i = 0; i <= WAVE_PTS; i++) {
 }
 
 /**
- * Eases the smoothed values toward the target state.
+ * Eases the smoothed values toward the target state and advances the orb's motion.
  * `dt` is the frame length in sixtieths of a second (1 at 60fps, 0.5 at 120fps).
+ * `waveSpdBoost` is extra wave speed from audio for this frame.
  */
 export function updateSmoothed(
   sm: SmoothedState,
@@ -31,6 +32,7 @@ export function updateSmoothed(
   colors: RGB[],
   targetColors: RGB[],
   dt = 1,
+  waveSpdBoost = 0,
 ): void {
   const r = frameRate(LERP_RATE, dt);
   sm.baseR = lerp(sm.baseR, target.baseR, r);
@@ -41,6 +43,8 @@ export function updateSmoothed(
   sm.glow = lerp(sm.glow, target.glow, r);
   sm.rot = lerp(sm.rot, target.rot, r);
   sm.rotAngle += sm.rot * dt;
+  sm.wavePhase += (sm.waveSpd + waveSpdBoost) * dt;
+  sm.pulsePhase += sm.pulseSpd * dt;
 
   const rc = frameRate(LERP_RATE * 1.5, dt);
   for (let i = 0; i < 4; i++) lerpRgb(colors[i], targetColors[i], rc);
@@ -76,7 +80,7 @@ export function drawFrame(
   const breath2 = Math.sin(t * 0.0017 + 1.3) * 0.5 + 0.5; // offset phase
   const breathScale = 1 + (breath1 * 0.008 + breath2 * 0.005); // subtle size shift
 
-  const R = minD * sm.baseR * breathScale + Math.sin(t * sm.pulseSpd) * minD * sm.pulse;
+  const R = minD * sm.baseR * breathScale + Math.sin(sm.pulsePhase) * minD * sm.pulse;
   const rot = sm.rotAngle;
 
   // Gentle wandering center — breathes position too
@@ -118,7 +122,7 @@ export function drawFrame(
   ctx.save();
   ctx.translate(cx, cy);
 
-  drawWaves(ctx, R, t, rot, sm, cs, target);
+  drawWaves(ctx, R, rot, sm, cs, target);
   drawBlobs(ctx, R, t, sm, cs);
   drawSpecular(ctx, R, sm);
   drawBloom(ctx, R, sm, cs);
@@ -129,16 +133,15 @@ export function drawFrame(
 function drawWaves(
   ctx: CanvasRenderingContext2D,
   R: number,
-  t: number,
   rot: number,
   sm: SmoothedState,
   cs: string[],
   target: StateConfig,
 ): void {
   const waveCount = Math.round(lerp(sm.glow < 0.5 ? 5 : 7, target.waves, 0.01));
-  const tWave = t * sm.waveSpd;
-  const tWave07 = t * sm.waveSpd * 0.7;
-  const tWave13 = t * sm.waveSpd * 1.3;
+  const tWave = sm.wavePhase;
+  const tWave07 = sm.wavePhase * 0.7;
+  const tWave13 = sm.wavePhase * 1.3;
   const amp = sm.waveAmp;
   const amp05 = amp * 0.5;
   const amp03 = amp * 0.3;

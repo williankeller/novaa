@@ -42,3 +42,33 @@ test('color helpers', () => {
   lerpRgb(c, [100, 200, 50], 0.5);
   assert.equal(rgbString(c), '50,100,25');
 });
+
+test('motion stays smooth after running for an hour: state changes never spin the orb fast or backwards', () => {
+  const sm = createSmoothedState();
+  const colors = createColors('idle');
+  const step = (name: keyof typeof STATES, frames: number, boost = 0) => {
+    let maxStep = 0;
+    let minStep = Infinity;
+    for (let i = 0; i < frames; i++) {
+      const before = { wave: sm.wavePhase, pulse: sm.pulsePhase };
+      updateSmoothed(sm, STATES[name], colors, stateColors(name), 1, boost * Math.random());
+      maxStep = Math.max(maxStep, sm.wavePhase - before.wave, sm.pulsePhase - before.pulse);
+      minStep = Math.min(minStep, sm.wavePhase - before.wave, sm.pulsePhase - before.pulse);
+    }
+    return { maxStep, minStep };
+  };
+
+  step('idle', 60 * 60 * 60); // an hour of idling
+  // Then a conversation, with jittery audio boosting the wave speed while listening and speaking
+  for (const [name, boost] of [
+    ['listening', 0.002],
+    ['thinking', 0],
+    ['speaking', 0.008],
+    ['idle', 0],
+  ] as const) {
+    const { maxStep, minStep } = step(name, 120, boost);
+    const fastest = Math.max(...Object.values(STATES).map((s) => Math.max(s.waveSpd, s.pulseSpd))) + boost;
+    assert.ok(minStep >= 0, `${name}: never runs backwards`);
+    assert.ok(maxStep <= fastest + 1e-9, `${name}: never faster than the fastest state (${maxStep} > ${fastest})`);
+  }
+});

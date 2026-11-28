@@ -68,7 +68,6 @@ export default function NovaOrb({ state, audio = null }: NovaOrbProps) {
 
       const name = stateRef.current;
       const target = STATES[name];
-      updateSmoothed(sm, target, colors, stateColors(name), dt);
 
       // Audio reactivity is a temporary overlay for this frame only — it never mutates the eased values
       let boost = { waveAmp: 0, glow: 0, pulse: 0, waveSpd: 0 };
@@ -82,6 +81,8 @@ export default function NovaOrb({ state, audio = null }: NovaOrbProps) {
             : { waveAmp: amp * 5, glow: amp * 0.15, pulse: amp * 0.01, waveSpd: freq * 0.008 };
       }
 
+      updateSmoothed(sm, target, colors, stateColors(name), dt, boost.waveSpd);
+
       drawFrame(
         ctx,
         size.w,
@@ -92,7 +93,6 @@ export default function NovaOrb({ state, audio = null }: NovaOrbProps) {
           waveAmp: sm.waveAmp + boost.waveAmp,
           glow: sm.glow + boost.glow,
           pulse: sm.pulse + boost.pulse,
-          waveSpd: sm.waveSpd + boost.waveSpd,
         },
         colors,
         target,

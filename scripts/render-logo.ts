@@ -83,7 +83,6 @@ for (let f = 0; f < totalSim + fadeSim; f++) {
     acc += d;
   }
   const target = STATES[state];
-  updateSmoothed(sm, target, colors, stateColors(state));
 
   // Same audio boost formula as NovaOrb.tsx
   let boost = { waveAmp: 0, glow: 0, pulse: 0, waveSpd: 0 };
@@ -96,16 +95,17 @@ for (let f = 0; f < totalSim + fadeSim; f++) {
       freq = 0.4 + 0.15 * rand();
     boost = { waveAmp: amp * 5, glow: amp * 0.15, pulse: amp * 0.01, waveSpd: freq * 0.008 };
   }
+  updateSmoothed(sm, target, colors, stateColors(state), 1, boost.waveSpd);
   sm.waveAmp += boost.waveAmp;
   sm.glow += boost.glow;
   sm.pulse += boost.pulse;
-  sm.waveSpd += boost.waveSpd;
+
   ctx.setTransform(ZOOM, 0, 0, ZOOM, OFF, OFF);
   drawFrame(ctx, SIZE, SIZE, t, sm, colors, target);
   sm.waveAmp -= boost.waveAmp;
   sm.glow -= boost.glow;
   sm.pulse -= boost.pulse;
-  sm.waveSpd -= boost.waveSpd;
+
   t++;
 
   if (f % STEP === 0) frames.push(maskTile());
