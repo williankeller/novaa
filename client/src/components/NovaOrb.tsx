@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { AudioAnalyser } from '../lib/audio';
 import { STATES, createColors, createSmoothedState, stateColors, type NovaStateName } from '../engine/states';
 import { updateSmoothed, drawFrame } from '../engine/renderer';
+import { AudioReaction, withReaction } from '../engine/reaction';
 import './NovaOrb.css';
 
 interface NovaOrbProps {
@@ -35,6 +36,7 @@ export default function NovaOrb({ state, audio = null }: NovaOrbProps) {
     let size = { w: 0, h: 0 };
     let frame = 0;
     let t = 0;
+    const audio = new AudioReaction();
     let last = performance.now();
 
     const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -69,35 +71,20 @@ export default function NovaOrb({ state, audio = null }: NovaOrbProps) {
       const name = stateRef.current;
       const target = STATES[name];
 
-      // Audio reactivity is a temporary overlay for this frame only — it never mutates the eased values
-      let boost = { waveAmp: 0, glow: 0, pulse: 0, waveSpd: 0 };
+      // Sound is layered on for this frame only; it never changes the eased state
       const sound = audioRef.current;
-      if (sound) {
-        const amp = sound.getAmplitude() * (reducedMotion ? 0.5 : 1);
-        const freq = sound.getFrequency();
-        boost =
-          name === 'listening'
-            ? { waveAmp: amp * 0.8, glow: amp * 0.05, pulse: amp * 0.002, waveSpd: freq * 0.002 }
-            : { waveAmp: amp * 5, glow: amp * 0.15, pulse: amp * 0.01, waveSpd: freq * 0.008 };
-      }
-
-      updateSmoothed(sm, target, colors, stateColors(name), dt, boost.waveSpd);
-
-      drawFrame(
-        ctx,
-        size.w,
-        size.h,
-        t,
-        {
-          ...sm,
-          waveAmp: sm.waveAmp + boost.waveAmp,
-          glow: sm.glow + boost.glow,
-          pulse: sm.pulse + boost.pulse,
-        },
-        colors,
-        target,
-        { dt, reducedMotion },
+      const reaction = audio.update(
+        name,
+        sound ? sound.getAmplitude() : null,
+        sound ? sound.getFrequency() : 0,
+        dt,
+        reducedMotion ? 0.5 : 1,
       );
+      updateSmoothed(sm, target, colors, stateColors(name), dt, {
+        waveSpdBoost: reaction.waveSpd,
+        voice: reaction.voice,
+      });
+      drawFrame(ctx, size.w, size.h, t, withReaction(sm, reaction), colors, target, { dt, reducedMotion });
     };
 
     frame = requestAnimationFrame(draw);

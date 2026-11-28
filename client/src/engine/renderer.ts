@@ -21,10 +21,16 @@ for (let i = 0; i <= WAVE_PTS; i++) {
   waveAngles[i] = (i / WAVE_PTS) * TWO_PI;
 }
 
+export interface FrameInput {
+  /** Extra wave speed from audio this frame. */
+  waveSpdBoost?: number;
+  /** 0–1 loudness of the person's voice while listening. */
+  voice?: number;
+}
+
 /**
  * Eases the smoothed values toward the target state and advances the orb's motion.
  * `dt` is the frame length in sixtieths of a second (1 at 60fps, 0.5 at 120fps).
- * `waveSpdBoost` is extra wave speed from audio for this frame.
  */
 export function updateSmoothed(
   sm: SmoothedState,
@@ -32,7 +38,7 @@ export function updateSmoothed(
   colors: RGB[],
   targetColors: RGB[],
   dt = 1,
-  waveSpdBoost = 0,
+  { waveSpdBoost = 0, voice = 0 }: FrameInput = {},
 ): void {
   const r = frameRate(LERP_RATE, dt);
   sm.baseR = lerp(sm.baseR, target.baseR, r);
@@ -42,9 +48,14 @@ export function updateSmoothed(
   sm.waveAmp = lerp(sm.waveAmp, target.waveAmp, r);
   sm.glow = lerp(sm.glow, target.glow, r);
   sm.rot = lerp(sm.rot, target.rot, r);
+  sm.drift = lerp(sm.drift, target.drift, r);
+  sm.attention = lerp(sm.attention, target.attention, r);
+  sm.voice = voice;
   sm.rotAngle += sm.rot * dt;
   sm.wavePhase += (sm.waveSpd + waveSpdBoost) * dt;
   sm.pulsePhase += sm.pulseSpd * dt;
+  // Inward rings: a slow, patient pull when quiet; they rush in while the person talks
+  sm.ripplePhase += (0.004 + voice * 0.012) * dt;
 
   const rc = frameRate(LERP_RATE * 1.5, dt);
   for (let i = 0; i < 4; i++) lerpRgb(colors[i], targetColors[i], rc);
@@ -84,8 +95,9 @@ export function drawFrame(
   const rot = sm.rotAngle;
 
   // Gentle wandering center — breathes position too
-  const drift = reducedMotion ? 0 : 4 + breath1 * 3;
-  const wobble = reducedMotion ? 0 : 1;
+  // ...and holds still when it's paying attention (sm.drift drops while listening)
+  const drift = reducedMotion ? 0 : (4 + breath1 * 3) * sm.drift;
+  const wobble = reducedMotion ? 0 : sm.drift;
   const cx = baseCx + Math.sin(t * 0.005) * drift + Math.sin(t * 0.011) * 2 * wobble;
   const cy = baseCy + Math.cos(t * 0.007) * drift + Math.cos(t * 0.009) * 1.5 * wobble;
 
@@ -122,6 +134,7 @@ export function drawFrame(
   ctx.save();
   ctx.translate(cx, cy);
 
+  if (sm.attention > 0.01) drawRipples(ctx, R, sm, cs);
   drawWaves(ctx, R, rot, sm, cs, target);
   drawBlobs(ctx, R, t, sm, cs);
   drawSpecular(ctx, R, sm);
@@ -172,6 +185,22 @@ function drawWaves(
     wg.addColorStop(1, `rgba(${cs[(wv + 1) % 4]},0)`);
     ctx.fillStyle = wg;
     ctx.fill();
+  }
+}
+
+/** Rings that travel inward toward the orb and fade as they arrive, like sound being taken in. */
+function drawRipples(ctx: CanvasRenderingContext2D, R: number, sm: SmoothedState, cs: string[]): void {
+  const RINGS = 3;
+  for (let i = 0; i < RINGS; i++) {
+    const p = (sm.ripplePhase + i / RINGS) % 1; // 0 = far out, 1 = arriving at the orb
+    const radius = R * (2 - p * 0.85);
+    const fade = Math.sin(p * Math.PI); // fade in from nothing, fade out on arrival
+    const alpha = sm.attention * fade * (0.12 + sm.voice * 0.16) * THEME.ink;
+    ctx.strokeStyle = `rgba(${cs[i % 2]},${alpha.toFixed(3)})`;
+    ctx.lineWidth = 1 + sm.voice * 0.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, TWO_PI);
+    ctx.stroke();
   }
 }
 
