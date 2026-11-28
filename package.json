@@ -11,7 +11,7 @@
     "logo": "npm i --no-save @napi-rs/canvas tsx && tsx scripts/render-logo.ts"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "concurrently": "^10.0.7"
   },
   "description": "A voice AI that lives as a glowing orb on your screen.",
   "license": "MIT",
