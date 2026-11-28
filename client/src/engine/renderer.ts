@@ -1,57 +1,55 @@
-import { rgbString, lerpHexColor, lerp, smoothNoise } from './math';
+import { rgbString, lerp, lerpRgb, frameRate, type RGB } from './math';
 import type { StateConfig, SmoothedState } from './states';
 
 const LERP_RATE = 0.05;
 const TWO_PI = Math.PI * 2;
 
-// Pre-compute sine/cosine tables for orb edge (64 segments instead of 120)
-const ORB_SEGMENTS = 64;
-const orbCos: number[] = [];
-const orbSin: number[] = [];
-for (let i = 0; i <= ORB_SEGMENTS; i++) {
-  const a = (i / ORB_SEGMENTS) * TWO_PI;
-  orbCos[i] = Math.cos(a);
-  orbSin[i] = Math.sin(a);
-}
-
-// Pre-compute for wave paths (50 points instead of 100)
+// Pre-compute for wave paths
 const WAVE_PTS = 50;
-const waveCos: number[] = [];
-const waveSin: number[] = [];
 const waveAngles: number[] = [];
 for (let i = 0; i <= WAVE_PTS; i++) {
-  const a = (i / WAVE_PTS) * TWO_PI;
-  waveAngles[i] = a;
-  waveCos[i] = Math.cos(a);
-  waveSin[i] = Math.sin(a);
+  waveAngles[i] = (i / WAVE_PTS) * TWO_PI;
 }
 
-export function updateSmoothed(
-  sm: SmoothedState,
-  target: StateConfig,
-  colors: string[],
-): void {
-  sm.baseR = lerp(sm.baseR, target.baseR, LERP_RATE);
-  sm.pulse = lerp(sm.pulse, target.pulse, LERP_RATE);
-  sm.pulseSpd = lerp(sm.pulseSpd, target.pulseSpd, LERP_RATE);
-  sm.waveSpd = lerp(sm.waveSpd, target.waveSpd, LERP_RATE);
-  sm.waveAmp = lerp(sm.waveAmp, target.waveAmp, LERP_RATE);
-  sm.glow = lerp(sm.glow, target.glow, LERP_RATE);
-  sm.rot = lerp(sm.rot, target.rot, LERP_RATE);
+/**
+ * Eases the smoothed values toward the target state.
+ * `dt` is the frame length in sixtieths of a second (1 at 60fps, 0.5 at 120fps).
+ */
+export function updateSmoothed(sm: SmoothedState, target: StateConfig, colors: RGB[], targetColors: RGB[], dt = 1): void {
+  const r = frameRate(LERP_RATE, dt);
+  sm.baseR = lerp(sm.baseR, target.baseR, r);
+  sm.pulse = lerp(sm.pulse, target.pulse, r);
+  sm.pulseSpd = lerp(sm.pulseSpd, target.pulseSpd, r);
+  sm.waveSpd = lerp(sm.waveSpd, target.waveSpd, r);
+  sm.waveAmp = lerp(sm.waveAmp, target.waveAmp, r);
+  sm.glow = lerp(sm.glow, target.glow, r);
+  sm.rot = lerp(sm.rot, target.rot, r);
+  sm.rotAngle += sm.rot * dt;
 
-  for (let i = 0; i < 4; i++) {
-    colors[i] = lerpHexColor(colors[i], target.colors[i], LERP_RATE * 1.5);
-  }
+  const rc = frameRate(LERP_RATE * 1.5, dt);
+  for (let i = 0; i < 4; i++) lerpRgb(colors[i], targetColors[i], rc);
 }
 
+export interface DrawOptions {
+  /** Frame length in sixtieths of a second. */
+  dt?: number;
+  /** Keeps the orb centred instead of drifting around (prefers-reduced-motion). */
+  reducedMotion?: boolean;
+}
+
+/**
+ * Draws one frame without changing `sm`. `t` is the elapsed time in sixtieths of a second, so every
+ * speed constant below reads as "per frame at 60fps", independent of refresh rate.
+ */
 export function drawFrame(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   t: number,
   sm: SmoothedState,
-  colors: string[],
+  colors: RGB[],
   target: StateConfig,
+  { dt = 1, reducedMotion = false }: DrawOptions = {},
 ): void {
   const baseCx = w / 2;
   const baseCy = h / 2;
@@ -63,13 +61,13 @@ export function drawFrame(
   const breathScale = 1 + (breath1 * 0.008 + breath2 * 0.005); // subtle size shift
 
   const R = minD * sm.baseR * breathScale + Math.sin(t * sm.pulseSpd) * minD * sm.pulse;
-  sm.rotAngle += sm.rot;
   const rot = sm.rotAngle;
 
   // Gentle wandering center — breathes position too
-  const drift = 4 + breath1 * 3;
-  const cx = baseCx + Math.sin(t * 0.005) * drift + Math.sin(t * 0.011) * 2;
-  const cy = baseCy + Math.cos(t * 0.007) * drift + Math.cos(t * 0.009) * 1.5;
+  const drift = reducedMotion ? 0 : 4 + breath1 * 3;
+  const wobble = reducedMotion ? 0 : 1;
+  const cx = baseCx + Math.sin(t * 0.005) * drift + Math.sin(t * 0.011) * 2 * wobble;
+  const cy = baseCy + Math.cos(t * 0.007) * drift + Math.cos(t * 0.009) * 1.5 * wobble;
 
   // Pre-compute rgbStrings once per frame (4 colors used everywhere)
   const c0 = rgbString(colors[0]);
@@ -78,8 +76,8 @@ export function drawFrame(
   const c3 = rgbString(colors[3]);
   const cs = [c0, c1, c2, c3];
 
-  // Fluid trail afterglow
-  ctx.fillStyle = 'rgba(3,3,10,0.85)';
+  // Fluid trail afterglow: 85% of the previous frame is covered per 60fps frame
+  ctx.fillStyle = `rgba(3,3,10,${(1 - Math.pow(0.15, dt)).toFixed(4)})`;
   ctx.fillRect(0, 0, w, h);
 
   // Background gradient
@@ -104,44 +102,12 @@ export function drawFrame(
   ctx.save();
   ctx.translate(cx, cy);
 
-  //drawOrb(ctx, R, t, sm, cs);
   drawWaves(ctx, R, t, rot, sm, cs, target);
   drawBlobs(ctx, R, t, sm, cs);
   drawSpecular(ctx, R, sm);
-  //drawEdgeGlow(ctx, R, sm, cs);
   drawBloom(ctx, R, sm, cs);
 
   ctx.restore();
-}
-
-function drawOrb(
-  ctx: CanvasRenderingContext2D,
-  R: number,
-  t: number,
-  sm: SmoothedState,
-  cs: string[],
-): void {
-  const og = ctx.createRadialGradient(-R * 0.2, -R * 0.2, R * 0.1, 0, 0, R);
-  og.addColorStop(0, `rgba(${cs[2]},0.35)`);
-  og.addColorStop(0.5, `rgba(${cs[0]},0.18)`);
-  og.addColorStop(0.85, `rgba(${cs[1]},0.08)`);
-  og.addColorStop(1, 'rgba(0,0,0,0)');
-
-  // Organic noise distortion — reduced to 64 segments (from 120)
-  const glowFactor = 0.04 * (1 + sm.glow * 0.5);
-  const tx = t * 0.008;
-  const ty = t * 0.006;
-  ctx.beginPath();
-  for (let i = 0; i <= ORB_SEGMENTS; i++) {
-    const noiseVal = smoothNoise(orbCos[i] * 2 + tx, orbSin[i] * 2 + ty);
-    const vr = R * (1 + noiseVal * glowFactor);
-    const x = orbCos[i] * vr;
-    const y = orbSin[i] * vr;
-    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.fillStyle = og;
-  ctx.fill();
 }
 
 function drawWaves(
@@ -176,7 +142,8 @@ function drawWaves(
       const ar = a + rotOff;
       const x = Math.cos(ar) * wr;
       const y = Math.sin(ar) * wr;
-      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
     }
     ctx.closePath();
     const wa = (0.06 + (wv / target.waves) * 0.08) * sm.glow;
@@ -228,23 +195,6 @@ function drawSpecular(
   ctx.fillStyle = sp;
   ctx.beginPath();
   ctx.arc(0, 0, R, 0, TWO_PI);
-  ctx.fill();
-}
-
-function drawEdgeGlow(
-  ctx: CanvasRenderingContext2D,
-  R: number,
-  sm: SmoothedState,
-  cs: string[],
-): void {
-  const eg = ctx.createRadialGradient(0, 0, R * 0.85, 0, 0, R * 1.15);
-  eg.addColorStop(0, 'rgba(0,0,0,0)');
-  eg.addColorStop(0.5, `rgba(${cs[0]},${0.18 * sm.glow})`);
-  eg.addColorStop(0.8, `rgba(${cs[1]},${0.28 * sm.glow})`);
-  eg.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = eg;
-  ctx.beginPath();
-  ctx.arc(0, 0, R * 1.15, 0, TWO_PI);
   ctx.fill();
 }
 

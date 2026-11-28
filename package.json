@@ -7,15 +7,29 @@
     "dev:client": "cd client && npm run dev",
     "install:all": "npm install && cd server && npm install && cd ../client && npm install",
     "build": "cd server && npm run build && cd ../client && npm run build",
-    "typecheck": "cd server && npx tsc --noEmit && cd ../client && npx tsc -b",
-    "logo": "npm i --no-save @napi-rs/canvas tsx && tsx scripts/render-logo.ts"
+    "typecheck": "cd server && npm run typecheck && cd ../client && npm run typecheck",
+    "logo": "npm i --no-save @napi-rs/canvas tsx && tsx scripts/render-logo.ts",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "tsx --test server/test/*.test.ts client/test/*.test.ts"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "concurrently": "^9.1.2",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
+    "tsx": "^4.23.15",
+    "typescript-eslint": "^8.74.0"
   },
   "description": "A voice AI that lives as a glowing orb on your screen.",
   "license": "MIT",
   "engines": {
-    "node": ">=20"
-  }
+    "node": ">=22"
+  },
+  "type": "module"
 }

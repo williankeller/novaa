@@ -3,18 +3,18 @@ import type { VoicePipeline } from '../hooks/useVoicePipeline';
 import './Controls.css';
 
 interface ControlsProps {
-  activeState: NovaStateName;
+  orbState: NovaStateName;
   pipeline: VoicePipeline;
   socketConnected: boolean;
   micActive: boolean;
 }
 
-export default function Controls({ activeState, pipeline, socketConnected, micActive }: ControlsProps) {
+export default function Controls({ orbState, pipeline, socketConnected, micActive }: ControlsProps) {
   return (
     <div className="controls-wrap">
       <div className="voice-transcript">
         <p className="debug-text">
-          state: {activeState} | phase: {pipeline.pipelinePhase}
+          orb: {orbState} | phase: {pipeline.phase}
         </p>
         <p className="debug-text">
           socket: {socketConnected ? 'connected' : 'disconnected'} | mic: {micActive ? 'on' : 'off'} | tts: {pipeline.ttsAnalyser ? 'playing' : 'off'}

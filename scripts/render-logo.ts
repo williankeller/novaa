@@ -6,7 +6,7 @@ import { writeFileSync, rmSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { STATES, createSmoothedState, type NovaStateName } from '../client/src/engine/states.ts';
+import { STATES, createColors, createSmoothedState, stateColors, type NovaStateName } from '../client/src/engine/states.ts';
 import { updateSmoothed, drawFrame } from '../client/src/engine/renderer.ts';
 
 const SIZE = 320; // 2x the README display size, for sharp retina rendering
@@ -45,7 +45,7 @@ const out = createCanvas(SIZE, SIZE);
 const octx = out.getContext('2d');
 
 const sm = createSmoothedState();
-const colors = [...STATES.idle.colors];
+const colors = createColors();
 
 const totalSim = Math.round(TIMELINE.reduce((s, [, d]) => s + d, 0) * SIM_FPS);
 const fadeSim = Math.round(FADE_S * SIM_FPS);
@@ -74,7 +74,7 @@ for (let f = 0; f < totalSim + fadeSim; f++) {
     acc += d;
   }
   const target = STATES[state];
-  updateSmoothed(sm, target, colors);
+  updateSmoothed(sm, target, colors, stateColors(state));
 
   // Same audio boost formula as NovaOrb.tsx
   let boost = { waveAmp: 0, glow: 0, pulse: 0, waveSpd: 0 };
