@@ -1,4 +1,4 @@
-// Renders the animated README logo with Nova's real canvas engine.
+// Renders the animated README logo with Novaa's real canvas engine.
 // Mirrors the draw loop in client/src/components/NovaOrb.tsx (60fps sim, 30fps output),
 // so the logo always matches the app. Usage: `npm run logo` (needs ffmpeg on PATH).
 import { createCanvas } from '@napi-rs/canvas';
@@ -16,7 +16,7 @@ import {
 import { updateSmoothed, drawFrame } from '../client/src/engine/renderer.ts';
 
 const SIZE = 320; // 2x the README display size, for sharp retina rendering
-const OUT = mkdtempSync(join(tmpdir(), 'nova-logo-'));
+const OUT = mkdtempSync(join(tmpdir(), 'novaa-logo-'));
 const DEST = '.github/assets/logo.webp';
 const SIM_FPS = 60;
 const OUT_FPS = 30;

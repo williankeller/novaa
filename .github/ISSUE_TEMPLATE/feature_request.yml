@@ -1,11 +1,11 @@
 name: Feature request
-description: Suggest an idea for Nova
+description: Suggest an idea for Novaa
 labels: [enhancement]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: What would you like Nova to do?
+      label: What would you like Novaa to do?
       description: Describe the problem or the experience you have in mind.
     validations:
       required: true

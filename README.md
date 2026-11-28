@@ -1,8 +1,8 @@
 <p align="center">
-  <img src=".github/assets/logo.webp" width="140" alt="Nova: an animated orb cycling through idle, listening, thinking and speaking" />
+  <img src=".github/assets/logo.webp" width="140" alt="Novaa: an animated orb cycling through idle, listening, thinking and speaking" />
 </p>
 
-<h1 align="center">Nova</h1>
+<h1 align="center">Novaa</h1>
 
 <p align="center">
   A voice AI that lives as a glowing orb on your screen.<br />
@@ -17,13 +17,13 @@
 
 ---
 
-Nova is not a chat window. It's a presence: a canvas-rendered orb that breathes while idle and reacts to your voice and its own in real time. Under the hood it's a small voice loop:
+Novaa is not a chat window. It's a presence: a canvas-rendered orb that breathes while idle and reacts to your voice and its own in real time. Under the hood it's a small voice loop:
 
 ```
 mic → silence detection → speech-to-text → LLM (streamed) → text-to-speech, sentence by sentence → speaker
 ```
 
-Nova starts speaking as soon as the first sentence of its reply is ready, not after the whole answer.
+Novaa starts speaking as soon as the first sentence of its reply is ready, not after the whole answer.
 
 The orb has four states, and it morphs smoothly between them:
 
@@ -32,7 +32,7 @@ The orb has four states, and it morphs smoothly between them:
 | **Idle**      | Deep indigo, slow breathing                 |
 | **Listening** | Cyan, waves follow your microphone          |
 | **Thinking**  | Warm orange, contracted and spinning faster |
-| **Speaking**  | Violet, waves follow Nova's voice           |
+| **Speaking**  | Violet, waves follow Novaa's voice          |
 
 ## Quick start
 
@@ -47,7 +47,7 @@ cp server/.env.example server/.env   # then paste your OPENAI_API_KEY into it
 npm run dev
 ```
 
-Open **http://localhost:5173**, allow microphone access and tap the orb (or focus it and press Enter). Tap again to stop. Once Nova finishes speaking, it listens again automatically, so you can just keep talking.
+Open **http://localhost:5173**, allow microphone access and tap the orb (or focus it and press Enter). Tap again to stop. Once Novaa finishes speaking, it listens again automatically, so you can just keep talking.
 
 Add `?debug=true` to the URL to see the transcript, the reply and what the pipeline is doing.
 
@@ -57,7 +57,7 @@ Everything lives in `server/.env`, and [`.env.example`](server/.env.example) doc
 
 - **Models and voice:** `NOVA_CHAT_MODEL`, `NOVA_TRANSCRIBE_MODEL`, `NOVA_TTS_MODEL`, `NOVA_TTS_VOICE`
 - **Language:** auto-detected by default. Set `NOVA_LANGUAGE=pt` (or similar) to force one.
-- **Other providers:** `OPENAI_BASE_URL` points Nova at any OpenAI-compatible API.
+- **Other providers:** `OPENAI_BASE_URL` points Novaa at any OpenAI-compatible API.
 - **Privacy:** conversations stay in memory and are forgotten after 30 idle minutes. Transcripts are only logged when `NOVA_DEBUG=true`.
 
 ## Drive the orb from anything
@@ -79,10 +79,10 @@ client/   React 19 + Vite + TypeScript
   src/lib/         Streaming speech player, API helpers
 server/   Node + Express + Socket.io
   src/app.ts       Routes: /api/transcribe, /api/chat (streamed), /api/tts, /api/state
-  src/prompt.ts    Nova's personality
+  src/prompt.ts    Novaa's personality
 ```
 
-Your API key stays on the server and the browser never sees it. Nova's personality lives in [`server/src/prompt.ts`](server/src/prompt.ts). Tweak it and make it yours.
+Your API key stays on the server and the browser never sees it. Novaa's personality lives in [`server/src/prompt.ts`](server/src/prompt.ts). Tweak it and make it yours.
 
 ## Contributing
 

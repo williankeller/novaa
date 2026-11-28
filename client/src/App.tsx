@@ -10,7 +10,7 @@ const ANNOUNCEMENTS = {
   idle: '',
   listening: 'Listening',
   thinking: 'Thinking',
-  speaking: 'Nova is speaking',
+  speaking: 'Novaa is speaking',
 } as const;
 
 /** Tells first-time users what's missing before they tap and nothing happens. */
@@ -19,8 +19,8 @@ function useSetupHint(): string | null {
   useEffect(() => {
     fetch('/api/health')
       .then((r) => r.json())
-      .then((h) => !h.openai && setHint('Add your OpenAI key to server/.env and restart the server to talk to Nova.'))
-      .catch(() => setHint("Can't reach the Nova server. Start it with npm run dev."));
+      .then((h) => !h.openai && setHint('Add your OpenAI key to server/.env and restart the server to talk to Novaa.'))
+      .catch(() => setHint("Can't reach the Novaa server. Start it with npm run dev."));
   }, []);
   return hint;
 }
@@ -43,7 +43,7 @@ export default function App() {
       <button
         type="button"
         className="orb-button"
-        aria-label={pipeline.isActive ? 'Stop talking to Nova' : 'Talk to Nova'}
+        aria-label={pipeline.isActive ? 'Stop talking to Novaa' : 'Talk to Novaa'}
         aria-pressed={pipeline.isActive}
         onClick={pipeline.isActive ? pipeline.cancel : pipeline.start}
       >

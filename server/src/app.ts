@@ -168,7 +168,7 @@ export function createApp({ config, openai, logger, store }: AppDeps) {
       store.append(sessionId, userMessage, { role: 'assistant', content: reply });
     } catch (err) {
       if (abort.signal.aborted) {
-        // The user tapped stop mid-reply: remember what Nova got to say.
+        // The user tapped stop mid-reply: remember what Novaa got to say.
         if (reply) store.append(sessionId, userMessage, { role: 'assistant', content: reply });
         return;
       }

@@ -21,7 +21,7 @@ export default function Controls({ orbState, pipeline, socketConnected, micActiv
           {pipeline.ttsAnalyser ? 'playing' : 'off'}
         </p>
         {pipeline.transcript && <p className="transcript-text">You: {pipeline.transcript}</p>}
-        {pipeline.reply && <p className="reply-text">Nova: {pipeline.reply}</p>}
+        {pipeline.reply && <p className="reply-text">Novaa: {pipeline.reply}</p>}
         {pipeline.error && <p className="error-text">Error: {pipeline.error}</p>}
       </div>
     </div>

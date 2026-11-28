@@ -34,7 +34,7 @@ test('errorFrom prefers the server message', async () => {
 test('friendlyError explains blocked mics and unreachable servers', () => {
   assert.match(friendlyError(new DOMException('denied', 'NotAllowedError')), /microphone access is blocked/);
   assert.match(friendlyError(new DOMException('none', 'NotFoundError')), /No microphone/);
-  assert.match(friendlyError(new TypeError('Failed to fetch')), /Can't reach the Nova server/);
+  assert.match(friendlyError(new TypeError('Failed to fetch')), /Can't reach the Novaa server/);
   assert.equal(friendlyError(new ApiError('Rate limit reached')), 'Rate limit reached');
 });
 

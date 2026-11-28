@@ -2,6 +2,16 @@ import { rgbString, lerp, lerpRgb, frameRate, type RGB } from './math';
 import type { StateConfig, SmoothedState } from './states';
 
 const LERP_RATE = 0.05;
+
+/** The canvas look. The orb is drawn as translucent color over this background. */
+export const THEME = {
+  /** Painted every frame (also creates the soft motion trail). */
+  background: '255,255,255',
+  /** Subtle radial wash behind the orb: center → edge. */
+  backgroundGradient: ['#ffffff', '#fbfbfe', '#f4f4fa'],
+  /** Multiplies every color's opacity, so the orb reads on a light background. */
+  ink: 1.8,
+};
 const TWO_PI = Math.PI * 2;
 
 // Pre-compute for wave paths
@@ -83,15 +93,15 @@ export function drawFrame(
   const cs = [c0, c1, c2, c3];
 
   // Fluid trail afterglow: 85% of the previous frame is covered per 60fps frame
-  ctx.fillStyle = `rgba(3,3,10,${(1 - Math.pow(0.15, dt)).toFixed(4)})`;
+  ctx.fillStyle = `rgba(${THEME.background},${(1 - Math.pow(0.15, dt)).toFixed(4)})`;
   ctx.fillRect(0, 0, w, h);
 
   // Background gradient
   ctx.globalAlpha = 0.6;
   const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, minD * 0.8);
-  bg.addColorStop(0, '#0f0f1e');
-  bg.addColorStop(0.5, '#08081a');
-  bg.addColorStop(1, '#03030a');
+  bg.addColorStop(0, THEME.backgroundGradient[0]);
+  bg.addColorStop(0.5, THEME.backgroundGradient[1]);
+  bg.addColorStop(1, THEME.backgroundGradient[2]);
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
   ctx.globalAlpha = 1;
@@ -101,7 +111,7 @@ export function drawFrame(
   const atm = ctx.createRadialGradient(cx, cy, R * 0.3, cx, cy, R * 3.5);
   atm.addColorStop(0, `rgba(${c0},${glowBreath * 0.1})`);
   atm.addColorStop(0.5, `rgba(${c1},${glowBreath * 0.04})`);
-  atm.addColorStop(1, 'rgba(0,0,0,0)');
+  atm.addColorStop(1, `rgba(${c1},0)`);
   ctx.fillStyle = atm;
   ctx.fillRect(0, 0, w, h);
 
@@ -152,11 +162,11 @@ function drawWaves(
       else ctx.lineTo(x, y);
     }
     ctx.closePath();
-    const wa = (0.06 + (wv / target.waves) * 0.08) * sm.glow;
+    const wa = (0.06 + (wv / target.waves) * 0.08) * sm.glow * THEME.ink;
     const wg = ctx.createRadialGradient(0, 0, 0, 0, 0, R);
     wg.addColorStop(0, `rgba(${cs[wv % 4]},${wa * 2})`);
     wg.addColorStop(0.7, `rgba(${cs[(wv + 1) % 4]},${wa})`);
-    wg.addColorStop(1, 'rgba(0,0,0,0)');
+    wg.addColorStop(1, `rgba(${cs[(wv + 1) % 4]},0)`);
     ctx.fillStyle = wg;
     ctx.fill();
   }
@@ -170,9 +180,10 @@ function drawBlobs(ctx: CanvasRenderingContext2D, R: number, t: number, sm: Smoo
     const by = Math.sin(ba) * bd;
     const br = R * (0.25 + 0.15 * Math.sin(t * 0.015 + b * 2));
     const bg = ctx.createRadialGradient(bx, by, 0, bx, by, br);
-    bg.addColorStop(0, `rgba(${cs[b % 4]},${0.3 * sm.glow})`);
-    bg.addColorStop(0.6, `rgba(${cs[(b + 2) % 4]},${0.12 * sm.glow})`);
-    bg.addColorStop(1, 'rgba(0,0,0,0)');
+    const ink = sm.glow * THEME.ink;
+    bg.addColorStop(0, `rgba(${cs[b % 4]},${0.3 * ink})`);
+    bg.addColorStop(0.6, `rgba(${cs[(b + 2) % 4]},${0.12 * ink})`);
+    bg.addColorStop(1, `rgba(${cs[(b + 2) % 4]},0)`);
     ctx.fillStyle = bg;
     ctx.beginPath();
     ctx.arc(bx, by, br, 0, TWO_PI);
@@ -193,9 +204,9 @@ function drawSpecular(ctx: CanvasRenderingContext2D, R: number, sm: SmoothedStat
 
 function drawBloom(ctx: CanvasRenderingContext2D, R: number, sm: SmoothedState, cs: string[]): void {
   const bl = ctx.createRadialGradient(0, 0, R * 0.9, 0, 0, R * 2.2);
-  bl.addColorStop(0, `rgba(${cs[0]},${0.1 * sm.glow})`);
-  bl.addColorStop(0.3, `rgba(${cs[2]},${0.05 * sm.glow})`);
-  bl.addColorStop(1, 'rgba(0,0,0,0)');
+  bl.addColorStop(0, `rgba(${cs[0]},${0.1 * sm.glow * THEME.ink})`);
+  bl.addColorStop(0.3, `rgba(${cs[2]},${0.05 * sm.glow * THEME.ink})`);
+  bl.addColorStop(1, `rgba(${cs[2]},0)`);
   ctx.fillStyle = bl;
   ctx.beginPath();
   ctx.arc(0, 0, R * 2.2, 0, TWO_PI);

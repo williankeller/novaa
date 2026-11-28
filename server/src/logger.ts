@@ -7,10 +7,10 @@ export interface Logger {
 
 export function createLogger(debug: boolean): Logger {
   return {
-    info: (...args) => console.log('[Nova]', ...args),
-    error: (...args) => console.error('[Nova]', ...args),
+    info: (...args) => console.log('[Novaa]', ...args),
+    error: (...args) => console.error('[Novaa]', ...args),
     debug: (...args) => {
-      if (debug) console.log('[Nova:debug]', ...args);
+      if (debug) console.log('[Novaa:debug]', ...args);
     },
   };
 }

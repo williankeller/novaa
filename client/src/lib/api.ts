@@ -51,13 +51,13 @@ export async function* readNdjson<T = unknown>(body: ReadableStream<Uint8Array>)
 /** Turns any failure into something a person can act on. */
 export function friendlyError(err: unknown): string {
   if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
-    return "Nova can't hear you: microphone access is blocked. Allow it in your browser's site settings, then tap again.";
+    return "Novaa can't hear you: microphone access is blocked. Allow it in your browser's site settings, then tap again.";
   }
   if (err instanceof DOMException && err.name === 'NotFoundError') {
     return 'No microphone found. Plug one in and tap again.';
   }
   if (err instanceof TypeError) {
-    return "Can't reach the Nova server. Is it running? (npm run dev)";
+    return "Can't reach the Novaa server. Is it running? (npm run dev)";
   }
   if (err instanceof Error) return err.message;
   return String(err);

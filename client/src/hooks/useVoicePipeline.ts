@@ -33,10 +33,10 @@ interface Turn {
 
 // Stable session ID for conversation memory (survives page refreshes, not new tabs)
 function getSessionId(): string {
-  let id = sessionStorage.getItem('nova-session');
+  let id = sessionStorage.getItem('novaa-session');
   if (!id) {
     id = crypto.randomUUID();
-    sessionStorage.setItem('nova-session', id);
+    sessionStorage.setItem('novaa-session', id);
   }
   return id;
 }
@@ -170,7 +170,7 @@ export function useVoicePipeline(): VoicePipeline {
     setPhase('thinking');
     const turn = newTurn();
     try {
-      // Nova speaks first
+      // Novaa speaks first
       await speak(turn, async (player) => {
         const res = await postJson('/api/greet', { sessionId: SESSION_ID, timezone: timezone() }, turn.abort.signal);
         const { greeting } = await res.json();

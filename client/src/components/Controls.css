@@ -15,21 +15,22 @@
   min-width: 280px;
   padding: 12px 20px;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.5);
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(20, 20, 50, 0.08);
   backdrop-filter: blur(12px);
   text-align: center;
   margin-bottom: 8px;
 }
 
 .debug-text {
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(20, 20, 40, 0.45);
   font-size: 11px;
   font-family: monospace;
   margin: 0 0 4px;
 }
 
 .transcript-text {
-  color: #22d3ee;
+  color: #0891b2;
   font-style: italic;
   font-size: 14px;
   margin: 0 0 4px;
@@ -37,14 +38,14 @@
 }
 
 .reply-text {
-  color: #a855f7;
+  color: #7c3aed;
   font-size: 14px;
   margin: 0 0 4px;
   line-height: 1.4;
 }
 
 .error-text {
-  color: #ef4444;
+  color: #dc2626;
   font-size: 13px;
   margin: 0;
 }

@@ -1,6 +1,6 @@
-# Contributing to Nova
+# Contributing to Novaa
 
-Thanks for wanting to help! Nova is a small project, so the process is light.
+Thanks for wanting to help! Novaa is a small project, so the process is light.
 
 ## Setup
 

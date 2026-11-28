@@ -6,7 +6,7 @@ import './NovaOrb.css';
 
 interface NovaOrbProps {
   state: NovaStateName;
-  /** Sound to react to (mic while listening, Nova's voice while speaking). */
+  /** Sound to react to (mic while listening, Novaa's voice while speaking). */
   audio?: AudioAnalyser | null;
 }
 
