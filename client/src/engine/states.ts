@@ -10,6 +10,10 @@ export interface StateConfig {
   waves: number;
   glow: number;
   rot: number;
+  /** How much the orb wanders around the screen (1 = idle). Low = focused, holding still. */
+  drift: number;
+  /** 0–1: strength of the rings drifting inward toward the orb, as if taking in sound. */
+  attention: number;
   colors: string[];
 }
 
@@ -26,6 +30,8 @@ export const STATES: Record<NovaStateName, StateConfig> = {
     waves: 4,
     glow: 0.35,
     rot: 0.0005,
+    drift: 1,
+    attention: 0,
     colors: ['#4a6cf7', '#6366f1', '#818cf8', '#3b82f6'],
   },
   listening: {
@@ -38,6 +44,8 @@ export const STATES: Record<NovaStateName, StateConfig> = {
     waves: 6,
     glow: 0.55,
     rot: 0.0008,
+    drift: 0.15,
+    attention: 1,
     colors: ['#38bdf8', '#22d3ee', '#06b6d4', '#0ea5e9'],
   },
   speaking: {
@@ -50,6 +58,8 @@ export const STATES: Record<NovaStateName, StateConfig> = {
     waves: 7,
     glow: 0.75,
     rot: 0.0008,
+    drift: 1,
+    attention: 0,
     colors: ['#a855f7', '#c084fc', '#e879f9', '#7c3aed'],
   },
   thinking: {
@@ -62,6 +72,8 @@ export const STATES: Record<NovaStateName, StateConfig> = {
     waves: 5,
     glow: 0.5,
     rot: 0.0008,
+    drift: 0.5,
+    attention: 0,
     colors: ['#fb923c', '#f97316', '#fdba74', '#ea580c'],
   },
 };
@@ -83,6 +95,11 @@ export interface SmoothedState {
   rotAngle: number;
   wavePhase: number;
   pulsePhase: number;
+  ripplePhase: number;
+  drift: number;
+  attention: number;
+  /** 0–1 loudness of the person's voice while listening (smoothed, background noise removed). */
+  voice: number;
 }
 
 export function createSmoothedState(): SmoothedState {
@@ -97,6 +114,10 @@ export function createSmoothedState(): SmoothedState {
     rotAngle: 0,
     wavePhase: 0,
     pulsePhase: 0,
+    ripplePhase: 0,
+    drift: STATES.idle.drift,
+    attention: STATES.idle.attention,
+    voice: 0,
   };
 }
 

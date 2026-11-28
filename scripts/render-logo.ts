@@ -14,6 +14,7 @@ import {
   type NovaStateName,
 } from '../client/src/engine/states.ts';
 import { updateSmoothed, drawFrame } from '../client/src/engine/renderer.ts';
+import { AudioReaction, withReaction } from '../client/src/engine/reaction.ts';
 
 const SIZE = 320; // 2x the README display size, for sharp retina rendering
 const OUT = mkdtempSync(join(tmpdir(), 'novaa-logo-'));
@@ -52,6 +53,7 @@ const octx = out.getContext('2d');
 
 const sm = createSmoothedState();
 const colors = createColors();
+const audio = new AudioReaction();
 
 const totalSim = Math.round(TIMELINE.reduce((s, [, d]) => s + d, 0) * SIM_FPS);
 const fadeSim = Math.round(FADE_S * SIM_FPS);
@@ -84,28 +86,13 @@ for (let f = 0; f < totalSim + fadeSim; f++) {
   }
   const target = STATES[state];
 
-  // Same audio boost formula as NovaOrb.tsx
-  let boost = { waveAmp: 0, glow: 0, pulse: 0, waveSpd: 0 };
-  if (state === 'listening') {
-    const amp = speechAmp(t, 0.35),
-      freq = 0.35 + 0.1 * rand();
-    boost = { waveAmp: amp * 0.8, glow: amp * 0.05, pulse: amp * 0.002, waveSpd: freq * 0.002 };
-  } else if (state === 'speaking') {
-    const amp = speechAmp(t * 1.3, 0.45),
-      freq = 0.4 + 0.15 * rand();
-    boost = { waveAmp: amp * 5, glow: amp * 0.15, pulse: amp * 0.01, waveSpd: freq * 0.008 };
-  }
-  updateSmoothed(sm, target, colors, stateColors(state), 1, boost.waveSpd);
-  sm.waveAmp += boost.waveAmp;
-  sm.glow += boost.glow;
-  sm.pulse += boost.pulse;
-
+  // Simulated speech through the same audio reaction the app uses
+  const amp = state === 'listening' ? speechAmp(t, 0.55) : state === 'speaking' ? speechAmp(t * 1.3, 0.45) : null;
+  const freq = state === 'listening' ? 0.35 + 0.1 * rand() : 0.4 + 0.15 * rand();
+  const reaction = audio.update(state, amp, freq, 1);
+  updateSmoothed(sm, target, colors, stateColors(state), 1, { waveSpdBoost: reaction.waveSpd, voice: reaction.voice });
   ctx.setTransform(ZOOM, 0, 0, ZOOM, OFF, OFF);
-  drawFrame(ctx, SIZE, SIZE, t, sm, colors, target);
-  sm.waveAmp -= boost.waveAmp;
-  sm.glow -= boost.glow;
-  sm.pulse -= boost.pulse;
-
+  drawFrame(ctx, SIZE, SIZE, t, withReaction(sm, reaction), colors, target);
   t++;
 
   if (f % STEP === 0) frames.push(maskTile());
