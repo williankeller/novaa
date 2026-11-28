@@ -25,7 +25,10 @@ test('state transitions take the same time at 60, 120 and 144Hz', () => {
 
 test('colors fully reach the target state instead of stalling on rounding', () => {
   const { colors } = simulate(5, 144, 'thinking');
-  assert.deepEqual(colors.map(rgbString), STATES.thinking.colors.map((hex) => rgbString(hexToRgb(hex))));
+  assert.deepEqual(
+    colors.map(rgbString),
+    STATES.thinking.colors.map((hex) => rgbString(hexToRgb(hex))),
+  );
 });
 
 test('frameRate matches the 60fps rate at dt=1 and compounds for longer frames', () => {

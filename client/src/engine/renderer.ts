@@ -15,7 +15,13 @@ for (let i = 0; i <= WAVE_PTS; i++) {
  * Eases the smoothed values toward the target state.
  * `dt` is the frame length in sixtieths of a second (1 at 60fps, 0.5 at 120fps).
  */
-export function updateSmoothed(sm: SmoothedState, target: StateConfig, colors: RGB[], targetColors: RGB[], dt = 1): void {
+export function updateSmoothed(
+  sm: SmoothedState,
+  target: StateConfig,
+  colors: RGB[],
+  targetColors: RGB[],
+  dt = 1,
+): void {
   const r = frameRate(LERP_RATE, dt);
   sm.baseR = lerp(sm.baseR, target.baseR, r);
   sm.pulse = lerp(sm.pulse, target.pulse, r);
@@ -156,13 +162,7 @@ function drawWaves(
   }
 }
 
-function drawBlobs(
-  ctx: CanvasRenderingContext2D,
-  R: number,
-  t: number,
-  sm: SmoothedState,
-  cs: string[],
-): void {
+function drawBlobs(ctx: CanvasRenderingContext2D, R: number, t: number, sm: SmoothedState, cs: string[]): void {
   for (let b = 0; b < 4; b++) {
     const ba = t * 0.008 * (b + 1) + b * Math.PI * 0.5;
     const bd = R * 0.3 * Math.sin(t * 0.012 + b);
@@ -180,15 +180,8 @@ function drawBlobs(
   }
 }
 
-function drawSpecular(
-  ctx: CanvasRenderingContext2D,
-  R: number,
-  sm: SmoothedState,
-): void {
-  const sp = ctx.createRadialGradient(
-    -R * 0.25, -R * 0.3, R * 0.05,
-    -R * 0.1, -R * 0.15, R * 0.6,
-  );
+function drawSpecular(ctx: CanvasRenderingContext2D, R: number, sm: SmoothedState): void {
+  const sp = ctx.createRadialGradient(-R * 0.25, -R * 0.3, R * 0.05, -R * 0.1, -R * 0.15, R * 0.6);
   sp.addColorStop(0, `rgba(255,255,255,${0.25 * sm.glow})`);
   sp.addColorStop(0.5, `rgba(255,255,255,${0.06 * sm.glow})`);
   sp.addColorStop(1, 'rgba(255,255,255,0)');
@@ -198,12 +191,7 @@ function drawSpecular(
   ctx.fill();
 }
 
-function drawBloom(
-  ctx: CanvasRenderingContext2D,
-  R: number,
-  sm: SmoothedState,
-  cs: string[],
-): void {
+function drawBloom(ctx: CanvasRenderingContext2D, R: number, sm: SmoothedState, cs: string[]): void {
   const bl = ctx.createRadialGradient(0, 0, R * 0.9, 0, 0, R * 2.2);
   bl.addColorStop(0, `rgba(${cs[0]},${0.1 * sm.glow})`);
   bl.addColorStop(0.3, `rgba(${cs[2]},${0.05 * sm.glow})`);

@@ -17,17 +17,12 @@ export default function Controls({ orbState, pipeline, socketConnected, micActiv
           orb: {orbState} | phase: {pipeline.phase}
         </p>
         <p className="debug-text">
-          socket: {socketConnected ? 'connected' : 'disconnected'} | mic: {micActive ? 'on' : 'off'} | tts: {pipeline.ttsAnalyser ? 'playing' : 'off'}
+          socket: {socketConnected ? 'connected' : 'disconnected'} | mic: {micActive ? 'on' : 'off'} | tts:{' '}
+          {pipeline.ttsAnalyser ? 'playing' : 'off'}
         </p>
-        {pipeline.transcript && (
-          <p className="transcript-text">You: {pipeline.transcript}</p>
-        )}
-        {pipeline.reply && (
-          <p className="reply-text">Nova: {pipeline.reply}</p>
-        )}
-        {pipeline.error && (
-          <p className="error-text">Error: {pipeline.error}</p>
-        )}
+        {pipeline.transcript && <p className="transcript-text">You: {pipeline.transcript}</p>}
+        {pipeline.reply && <p className="reply-text">Nova: {pipeline.reply}</p>}
+        {pipeline.error && <p className="error-text">Error: {pipeline.error}</p>}
       </div>
     </div>
   );

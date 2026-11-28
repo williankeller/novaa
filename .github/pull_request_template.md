@@ -6,5 +6,5 @@
 
 <!-- For visual changes, add a screenshot or short clip of the orb. -->
 
-- [ ] `npm run typecheck` passes
+- [ ] `npm run lint`, `npm run typecheck` and `npm test` pass
 - [ ] No API keys or `.env` files committed

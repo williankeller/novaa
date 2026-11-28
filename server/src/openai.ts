@@ -34,7 +34,8 @@ export interface OpenAIClient {
 
 type OpenAIConfig = Pick<
   Config,
-  'openaiApiKey' | 'openaiBaseUrl' | 'chatModel' | 'transcribeModel' | 'ttsModel' | 'ttsVoice' | 'language'>;
+  'openaiApiKey' | 'openaiBaseUrl' | 'chatModel' | 'transcribeModel' | 'ttsModel' | 'ttsVoice' | 'language'
+>;
 
 export function createOpenAIClient(cfg: OpenAIConfig, fetchImpl: typeof fetch = fetch): OpenAIClient {
   async function call(path: string, init: RequestInit): Promise<Response> {

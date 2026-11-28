@@ -35,7 +35,12 @@ function fakeOpenAI(reply = 'Hey there, good to see you. What are you working on
 async function start(opts: { key?: string; openai?: OpenAIClient } = {}) {
   const store = new ConversationStore({ maxMessages: 20, ttlMs: 60_000 });
   const openai = opts.openai ?? fakeOpenAI();
-  const { server, io } = createApp({ config: { openaiApiKey: opts.key ?? 'sk-test' }, openai, logger: silentLogger, store });
+  const { server, io } = createApp({
+    config: { openaiApiKey: opts.key ?? 'sk-test' },
+    openai,
+    logger: silentLogger,
+    store,
+  });
   await new Promise<void>((r) => server.listen(0, r));
   const base = `http://localhost:${(server.address() as AddressInfo).port}`;
   after(() => {

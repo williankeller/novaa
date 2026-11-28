@@ -8,7 +8,7 @@
     "install:all": "npm install && cd server && npm install && cd ../client && npm install",
     "build": "cd server && npm run build && cd ../client && npm run build",
     "typecheck": "cd server && npm run typecheck && cd ../client && npm run typecheck",
-    "logo": "npm i --no-save @napi-rs/canvas tsx && tsx scripts/render-logo.ts",
+    "logo": "npm i --no-save @napi-rs/canvas && tsx scripts/render-logo.ts",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

@@ -86,7 +86,12 @@ const cfg = {
 test('chatStream parses OpenAI server-sent events into deltas', async () => {
   const delta = (content: string) => JSON.stringify({ choices: [{ delta: { content } }] });
   const fakeFetch = (async () =>
-    sseResponse([delta('Hello'), delta(' there'), JSON.stringify({ choices: [{ delta: {} }] }), '[DONE]'])) as typeof fetch;
+    sseResponse([
+      delta('Hello'),
+      delta(' there'),
+      JSON.stringify({ choices: [{ delta: {} }] }),
+      '[DONE]',
+    ])) as typeof fetch;
   const client = createOpenAIClient(cfg, fakeFetch);
   const parts: string[] = [];
   for await (const d of client.chatStream([], 10)) parts.push(d);
@@ -95,7 +100,9 @@ test('chatStream parses OpenAI server-sent events into deltas', async () => {
 
 test('OpenAI errors surface the API message', async () => {
   const fakeFetch = (async () =>
-    new Response(JSON.stringify({ error: { message: 'Incorrect API key provided' } }), { status: 401 })) as typeof fetch;
+    new Response(JSON.stringify({ error: { message: 'Incorrect API key provided' } }), {
+      status: 401,
+    })) as typeof fetch;
   const client = createOpenAIClient(cfg, fakeFetch);
   await assert.rejects(client.chat([], 10), (err: unknown) => {
     assert.ok(err instanceof OpenAIError);

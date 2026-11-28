@@ -20,21 +20,23 @@
 Nova is not a chat window. It's a presence: a canvas-rendered orb that breathes while idle and reacts to your voice and its own in real time. Under the hood it's a small voice loop:
 
 ```
-mic → silence detection → Whisper (speech-to-text) → GPT-4o mini → TTS → speaker
+mic → silence detection → speech-to-text → LLM (streamed) → text-to-speech, sentence by sentence → speaker
 ```
+
+Nova starts speaking as soon as the first sentence of its reply is ready, not after the whole answer.
 
 The orb has four states, and it morphs smoothly between them:
 
-| State         | Look                                            |
-| ------------- | ----------------------------------------------- |
-| **Idle**      | Deep indigo, slow breathing                     |
-| **Listening** | Cyan, waves follow your microphone              |
-| **Thinking**  | Warm orange, contracted and spinning faster     |
-| **Speaking**  | Violet, waves follow Nova's voice               |
+| State         | Look                                        |
+| ------------- | ------------------------------------------- |
+| **Idle**      | Deep indigo, slow breathing                 |
+| **Listening** | Cyan, waves follow your microphone          |
+| **Thinking**  | Warm orange, contracted and spinning faster |
+| **Speaking**  | Violet, waves follow Nova's voice           |
 
 ## Quick start
 
-You need **Node.js 20+** and an **[OpenAI API key](https://platform.openai.com/api-keys)**.
+You need **Node.js 22+** and an **[OpenAI API key](https://platform.openai.com/api-keys)**.
 
 ```bash
 git clone https://github.com/williankeller/novaa.git
@@ -45,13 +47,22 @@ cp server/.env.example server/.env   # then paste your OPENAI_API_KEY into it
 npm run dev
 ```
 
-Open **http://localhost:5173**, allow microphone access and tap the orb. Tap again to stop. Once Nova finishes speaking, it listens again automatically, so you can just keep talking.
+Open **http://localhost:5173**, allow microphone access and tap the orb (or focus it and press Enter). Tap again to stop. Once Nova finishes speaking, it listens again automatically, so you can just keep talking.
 
-Add `?debug=true` to the URL to see the current state, pipeline phase and connection status.
+Add `?debug=true` to the URL to see the transcript, the reply and what the pipeline is doing.
+
+### Configuration
+
+Everything lives in `server/.env`, and [`.env.example`](server/.env.example) documents every option:
+
+- **Models and voice:** `NOVA_CHAT_MODEL`, `NOVA_TRANSCRIBE_MODEL`, `NOVA_TTS_MODEL`, `NOVA_TTS_VOICE`
+- **Language:** auto-detected by default. Set `NOVA_LANGUAGE=pt` (or similar) to force one.
+- **Other providers:** `OPENAI_BASE_URL` points Nova at any OpenAI-compatible API.
+- **Privacy:** conversations stay in memory and are forgotten after 30 idle minutes. Transcripts are only logged when `NOVA_DEBUG=true`.
 
 ## Drive the orb from anything
 
-The server also exposes the orb's state, so you can plug in your own AI pipeline instead of the built-in one. Every open tab syncs over Socket.io:
+The server also exposes the orb's state, so you can plug in your own AI pipeline instead of the built-in one. Every open tab follows it over Socket.io whenever it isn't in a conversation of its own:
 
 ```bash
 curl -X POST http://localhost:3001/api/state \
@@ -63,14 +74,15 @@ curl -X POST http://localhost:3001/api/state \
 
 ```
 client/   React 19 + Vite + TypeScript
-  src/engine/      Canvas 2D renderer: states, easing, noise, waves
-  src/hooks/       Voice pipeline, Whisper recorder, audio analysers, socket
-  src/components/  The orb + debug overlay
+  src/engine/      Canvas 2D renderer: states, easing, waves
+  src/hooks/       Voice pipeline, recorder with silence detection, socket
+  src/lib/         Streaming speech player, API helpers
 server/   Node + Express + Socket.io
-  src/index.ts     OpenAI proxy (/api/transcribe, /api/chat, /api/tts) and state sync
+  src/app.ts       Routes: /api/transcribe, /api/chat (streamed), /api/tts, /api/state
+  src/prompt.ts    Nova's personality
 ```
 
-Your API key stays on the server and the browser never sees it. Conversation memory is in-memory only (the last 10 exchanges per session) and is gone when the server restarts. Nova's personality lives in `NOVA_BASE_PROMPT` in [`server/src/index.ts`](server/src/index.ts). Tweak it and make it yours.
+Your API key stays on the server and the browser never sees it. Nova's personality lives in [`server/src/prompt.ts`](server/src/prompt.ts). Tweak it and make it yours.
 
 ## Contributing
 

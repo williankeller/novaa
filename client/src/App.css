@@ -37,7 +37,12 @@ body,
   justify-content: center;
   position: relative;
   overflow: hidden;
-  font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Outfit', sans-serif;
+  font-family:
+    'SF Pro Display',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Outfit',
+    sans-serif;
 }
 
 /* Ambient background grain */

@@ -61,7 +61,9 @@ export function createApp({ config, openai, logger, store }: AppDeps) {
 
   const requireKey: RequestHandler = (_req, res, next) => {
     if (!config.openaiApiKey) {
-      res.status(503).json({ error: 'OPENAI_API_KEY is not set. Copy server/.env.example to server/.env and add your key.' });
+      res
+        .status(503)
+        .json({ error: 'OPENAI_API_KEY is not set. Copy server/.env.example to server/.env and add your key.' });
       return;
     }
     next();

@@ -130,28 +130,32 @@ export function useVoicePipeline(): VoicePipeline {
 
   const respond = useCallback(
     (text: string) => {
-    const turn = newTurn();
-    setPhase('thinking');
-    setReply('');
-    speak(turn, async (player) => {
-      const res = await postJson('/api/chat', { text, sessionId: SESSION_ID, timezone: timezone() }, turn.abort.signal);
-      let full = '';
-      for await (const line of readNdjson<ChatLine>(res.body!)) {
-        if (line.error) throw new ApiError(line.error);
-        if (line.sentence) {
-          full = full ? `${full} ${line.sentence}` : line.sentence;
-          setReply(full);
-          player.say(line.sentence);
+      const turn = newTurn();
+      setPhase('thinking');
+      setReply('');
+      speak(turn, async (player) => {
+        const res = await postJson(
+          '/api/chat',
+          { text, sessionId: SESSION_ID, timezone: timezone() },
+          turn.abort.signal,
+        );
+        let full = '';
+        for await (const line of readNdjson<ChatLine>(res.body!)) {
+          if (line.error) throw new ApiError(line.error);
+          if (line.sentence) {
+            full = full ? `${full} ${line.sentence}` : line.sentence;
+            setReply(full);
+            player.say(line.sentence);
+          }
         }
-      }
-    })
-      .then(() => pause(300))
-      .then(() => {
-        if (!turn.abort.signal.aborted) return listen();
       })
-      .catch((err) => {
-        if (!turn.abort.signal.aborted) stopWithError(err);
-      });
+        .then(() => pause(300))
+        .then(() => {
+          if (!turn.abort.signal.aborted) return listen();
+        })
+        .catch((err) => {
+          if (!turn.abort.signal.aborted) stopWithError(err);
+        });
     },
     [newTurn, speak, listen, stopWithError],
   );
