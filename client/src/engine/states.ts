@@ -1,3 +1,5 @@
+import { hexToRgb, type RGB } from './math';
+
 export interface StateConfig {
   label: string;
   baseR: number;
@@ -72,7 +74,15 @@ export interface SmoothedState {
   waveAmp: number;
   glow: number;
   rot: number;
+  /**
+   * Accumulated angles. Speeds change when the state changes, so these are
+   * integrated frame by frame (angle += speed × dt) rather than computed as
+   * time × speed, which would make the orb jump or spin backwards whenever
+   * a speed eases, by an amount that grows the longer the orb has been running.
+   */
   rotAngle: number;
+  wavePhase: number;
+  pulsePhase: number;
 }
 
 export function createSmoothedState(): SmoothedState {
@@ -85,5 +95,21 @@ export function createSmoothedState(): SmoothedState {
     glow: STATES.idle.glow,
     rot: STATES.idle.rot,
     rotAngle: 0,
+    wavePhase: 0,
+    pulsePhase: 0,
   };
+}
+
+const STATE_RGB = Object.fromEntries(
+  Object.entries(STATES).map(([name, s]) => [name, s.colors.map(hexToRgb)]),
+) as Record<NovaStateName, RGB[]>;
+
+/** Target palette for a state, as RGB tuples. */
+export function stateColors(name: NovaStateName): RGB[] {
+  return STATE_RGB[name];
+}
+
+/** A mutable copy of a state's palette, eased toward the active state every frame. */
+export function createColors(name: NovaStateName = 'idle'): RGB[] {
+  return STATE_RGB[name].map((c) => [...c] as RGB);
 }

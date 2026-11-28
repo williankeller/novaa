@@ -10,26 +10,92 @@
   z-index: 10;
 }
 
+/* Liquid-glass panel: translucent, blurred and saturated material with a
+   specular rim, an inner top highlight and a soft floating shadow. */
 .voice-transcript {
+  position: relative;
+  isolation: isolate;
   max-width: 480px;
   min-width: 280px;
-  padding: 12px 20px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(12px);
-  text-align: center;
+  padding: 14px 22px;
   margin-bottom: 8px;
+  border-radius: 26px;
+  text-align: center;
+  overflow: hidden;
+
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.3) 0%, rgba(255, 255, 255, 0.06) 100%);
+  -webkit-backdrop-filter: blur(14px) saturate(200%);
+  backdrop-filter: blur(14px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.35),
+    inset 0 0 20px rgba(255, 255, 255, 0.25),
+    0 0 0 0.5px rgba(30, 30, 80, 0.1),
+    0 2px 6px rgba(30, 30, 80, 0.05),
+    0 16px 44px rgba(60, 60, 140, 0.12);
+}
+
+/* Specular sheen: light catching the curved top edge */
+.voice-transcript::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background:
+    radial-gradient(120% 60% at 50% -10%, rgba(255, 255, 255, 0.7) 0%, rgba(255, 255, 255, 0) 55%),
+    linear-gradient(
+      115deg,
+      rgba(255, 255, 255, 0.35) 0%,
+      rgba(255, 255, 255, 0) 30%,
+      rgba(255, 255, 255, 0) 70%,
+      rgba(255, 255, 255, 0.25) 100%
+    );
+  pointer-events: none;
+}
+
+/* Refraction rim: a thin, brighter edge that fades around the curve */
+.voice-transcript::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.95),
+    rgba(255, 255, 255, 0.1) 40%,
+    rgba(180, 190, 255, 0.35) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .voice-transcript {
+    background: rgba(255, 255, 255, 0.95);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .debug-text {
-  color: rgba(255, 255, 255, 0.35);
+  color: rgba(20, 20, 40, 0.45);
   font-size: 11px;
   font-family: monospace;
   margin: 0 0 4px;
 }
 
 .transcript-text {
-  color: #22d3ee;
+  color: #0891b2;
   font-style: italic;
   font-size: 14px;
   margin: 0 0 4px;
@@ -37,15 +103,14 @@
 }
 
 .reply-text {
-  color: #a855f7;
+  color: #7c3aed;
   font-size: 14px;
   margin: 0 0 4px;
   line-height: 1.4;
 }
 
 .error-text {
-  color: #ef4444;
+  color: #dc2626;
   font-size: 13px;
   margin: 0;
 }
-

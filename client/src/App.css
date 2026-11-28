@@ -7,12 +7,13 @@
 }
 
 :root {
-  --bg: #07080e;
-  --surface: rgba(255, 255, 255, 0.03);
-  --border: rgba(255, 255, 255, 0.06);
-  --text-dim: rgba(255, 255, 255, 0.35);
-  --text-mid: rgba(255, 255, 255, 0.6);
-  --text-bright: rgba(255, 255, 255, 0.9);
+  --bg: #ffffff;
+  --vignette: #f4f4fa;
+  --surface: rgba(20, 20, 50, 0.03);
+  --border: rgba(20, 20, 50, 0.08);
+  --text-dim: rgba(20, 20, 40, 0.4);
+  --text-mid: rgba(20, 20, 40, 0.65);
+  --text-bright: rgba(20, 20, 40, 0.9);
 }
 
 html,
@@ -30,14 +31,19 @@ body,
 .app {
   width: 100%;
   height: 100vh;
-  background: #030310;
+  background: var(--bg);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   position: relative;
   overflow: hidden;
-  font-family: 'SF Pro Display', -apple-system, BlinkMacSystemFont, 'Outfit', sans-serif;
+  font-family:
+    'SF Pro Display',
+    -apple-system,
+    BlinkMacSystemFont,
+    'Outfit',
+    sans-serif;
 }
 
 /* Ambient background grain */
@@ -55,53 +61,56 @@ body,
   content: '';
   position: fixed;
   inset: 0;
-  background: radial-gradient(ellipse at center, transparent 40%, var(--bg) 100%);
+  background: radial-gradient(ellipse at center, transparent 40%, var(--vignette) 100%);
   pointer-events: none;
   z-index: 1;
 }
 
-/* Title */
-.title {
+/* The whole screen is one big, keyboard-focusable button */
+.orb-button {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.orb-button:focus-visible {
+  outline: 2px solid rgba(129, 140, 248, 0.55);
+  outline-offset: -12px;
+  border-radius: 20px;
+}
+
+.status-message {
   position: fixed;
-  top: 28px;
-  left: 32px;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 10;
-}
-
-.title h1 {
-  font-family: 'Outfit', sans-serif;
-  font-weight: 200;
-  font-size: 18px;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  color: var(--text-dim);
-}
-
-.title p {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.15);
-  letter-spacing: 0.05em;
-  margin-top: 4px;
-}
-
-/* Integration note */
-.note {
-  position: fixed;
-  top: 28px;
-  right: 32px;
-  z-index: 10;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
-  font-weight: 300;
-  letter-spacing: 0.05em;
-  color: var(--text-dim);
-  max-width: 260px;
-  text-align: right;
-  line-height: 1.6;
-  opacity: 0.6;
-}
-
-.note span {
+  max-width: min(90vw, 460px);
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.8);
+  box-shadow: 0 4px 24px rgba(20, 20, 50, 0.06);
+  backdrop-filter: blur(8px);
   color: var(--text-mid);
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+  pointer-events: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }

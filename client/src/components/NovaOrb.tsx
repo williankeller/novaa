@@ -1,115 +1,113 @@
 import { useEffect, useRef } from 'react';
-import type { NovaStateName } from '../engine/states';
-import type { AudioAnalyser } from '../hooks/useAudioAnalyser';
-import { STATES, createSmoothedState } from '../engine/states';
+import type { AudioAnalyser } from '../lib/audio';
+import { STATES, createColors, createSmoothedState, stateColors, type NovaStateName } from '../engine/states';
 import { updateSmoothed, drawFrame } from '../engine/renderer';
 import './NovaOrb.css';
 
 interface NovaOrbProps {
   state: NovaStateName;
-  audioRef?: React.RefObject<AudioAnalyser | null>;
-  onClick?: () => void;
+  /** Sound to react to (mic while listening, Novaa's voice while speaking). */
+  audio?: AudioAnalyser | null;
 }
 
-export default function NovaOrb({ state, audioRef, onClick }: NovaOrbProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const frameRef = useRef(0);
-  const tRef = useRef(0);
-  const stateRef = useRef<NovaStateName>(state);
-  const smRef = useRef(createSmoothedState());
-  const colRef = useRef([...STATES.idle.colors]);
-  const dimRef = useRef({ w: 800, h: 600 });
+const FRAME_MS = 1000 / 60;
+/** With prefers-reduced-motion: slower, calmer, and the orb stays centred. */
+const REDUCED_SPEED = 0.4;
 
-  // Sync prop to ref
+export default function NovaOrb({ state, audio = null }: NovaOrbProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  // The draw loop runs outside React; it reads the latest props from refs
+  const stateRef = useRef<NovaStateName>(state);
+  const audioRef = useRef<AudioAnalyser | null>(audio);
+
   useEffect(() => {
     stateRef.current = state;
-  }, [state]);
+    audioRef.current = audio;
+  }, [state, audio]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+
+    const sm = createSmoothedState();
+    const colors = createColors();
+    let size = { w: 0, h: 0 };
+    let frame = 0;
+    let t = 0;
+    let last = performance.now();
+
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reducedMotion = motionQuery.matches;
+    const onMotionChange = (e: MediaQueryListEvent) => (reducedMotion = e.matches);
+    motionQuery.addEventListener('change', onMotionChange);
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const p = canvas.parentElement;
-      const w = p ? p.clientWidth : window.innerWidth;
-      const h = p ? p.clientHeight : window.innerHeight;
-      dimRef.current = { w, h };
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      size = { w, h };
       canvas.width = Math.floor(w * dpr);
       canvas.height = Math.floor(h * dpr);
-      canvas.style.width = w + 'px';
-      canvas.style.height = h + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
-
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
     resize();
-    window.addEventListener('resize', resize);
-    setTimeout(resize, 100);
 
-    const draw = () => {
-      const { w, h } = dimRef.current;
-      if (w < 10 || h < 10) {
-        resize();
-        frameRef.current = requestAnimationFrame(draw);
-        return;
+    const draw = (now: number) => {
+      frame = requestAnimationFrame(draw);
+      if (size.w < 10 || size.h < 10) return;
+
+      // Advance by real elapsed time (in 60fps frames) so the orb moves at the
+      // same speed on 60Hz, 120Hz and 144Hz screens. Clamp after tab switches.
+      const speed = reducedMotion ? REDUCED_SPEED : 1;
+      const dt = Math.min((now - last) / FRAME_MS, 4) * speed;
+      last = now;
+      t += dt;
+
+      const name = stateRef.current;
+      const target = STATES[name];
+
+      // Audio reactivity is a temporary overlay for this frame only — it never mutates the eased values
+      let boost = { waveAmp: 0, glow: 0, pulse: 0, waveSpd: 0 };
+      const sound = audioRef.current;
+      if (sound) {
+        const amp = sound.getAmplitude() * (reducedMotion ? 0.5 : 1);
+        const freq = sound.getFrequency();
+        boost =
+          name === 'listening'
+            ? { waveAmp: amp * 0.8, glow: amp * 0.05, pulse: amp * 0.002, waveSpd: freq * 0.002 }
+            : { waveAmp: amp * 5, glow: amp * 0.15, pulse: amp * 0.01, waveSpd: freq * 0.008 };
       }
 
-      const t = tRef.current++;
-      const target = STATES[stateRef.current];
-      const sm = smRef.current;
-      const colors = colRef.current;
+      updateSmoothed(sm, target, colors, stateColors(name), dt, boost.waveSpd);
 
-      // Lerp smoothed values toward target (clean, no audio contamination)
-      updateSmoothed(sm, target, colors);
-
-      // Compute audio boost as a temporary overlay — does NOT mutate sm
-      let audioBoost = { waveAmp: 0, glow: 0, pulse: 0, waveSpd: 0 };
-      if (audioRef?.current) {
-        const amp = audioRef.current.getAmplitude();
-        const freq = audioRef.current.getFrequency();
-        if (stateRef.current === 'listening') {
-          audioBoost = {
-            waveAmp: amp * 0.8,
-            glow: amp * 0.05,
-            pulse: amp * 0.002,
-            waveSpd: freq * 0.002,
-          };
-        } else {
-          audioBoost = {
-            waveAmp: amp * 5,
-            glow: amp * 0.15,
-            pulse: amp * 0.01,
-            waveSpd: freq * 0.008,
-          };
-        }
-      }
-
-      // Temporarily apply boost for this frame only
-      sm.waveAmp += audioBoost.waveAmp;
-      sm.glow += audioBoost.glow;
-      sm.pulse += audioBoost.pulse;
-      sm.waveSpd += audioBoost.waveSpd;
-
-      drawFrame(ctx, w, h, t, sm, colors, target);
-
-      // Remove boost so sm stays clean for the next lerp
-      sm.waveAmp -= audioBoost.waveAmp;
-      sm.glow -= audioBoost.glow;
-      sm.pulse -= audioBoost.pulse;
-      sm.waveSpd -= audioBoost.waveSpd;
-
-      frameRef.current = requestAnimationFrame(draw);
+      drawFrame(
+        ctx,
+        size.w,
+        size.h,
+        t,
+        {
+          ...sm,
+          waveAmp: sm.waveAmp + boost.waveAmp,
+          glow: sm.glow + boost.glow,
+          pulse: sm.pulse + boost.pulse,
+        },
+        colors,
+        target,
+        { dt, reducedMotion },
+      );
     };
 
-    frameRef.current = requestAnimationFrame(draw);
+    frame = requestAnimationFrame(draw);
 
     return () => {
-      window.removeEventListener('resize', resize);
-      cancelAnimationFrame(frameRef.current);
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      motionQuery.removeEventListener('change', onMotionChange);
     };
   }, []);
 
-  return <canvas ref={canvasRef} className="nova-canvas" onClick={onClick} />;
+  return <canvas ref={canvasRef} className="nova-canvas" aria-hidden="true" />;
 }

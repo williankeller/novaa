@@ -1,93 +1,83 @@
-import { useRef, useState, useCallback } from 'react';
-import type { AudioAnalyser } from './useAudioAnalyser';
+import { useRef, useState, useCallback, useLayoutEffect } from 'react';
+import { createAnalyser, rms, type AudioAnalyser } from '../lib/audio';
+import { errorFrom } from '../lib/api';
+import { debugLog } from '../lib/debug';
 
-interface UseWhisperRecorderOpts {
+interface RecorderCallbacks {
+  /** Recording stopped and the audio is being transcribed. */
+  onRecorded: () => void;
+  /** Transcription finished. Empty string when nothing intelligible was said. */
   onTranscript: (text: string) => void;
-  silenceThreshold?: number;  // amplitude below this = silence (0-1)
-  silenceTimeout?: number;    // ms of silence before auto-stop
+  onError: (err: unknown) => void;
+}
+
+interface Session {
+  recorder: MediaRecorder;
+  stream: MediaStream;
+  audioCtx: AudioContext;
+  raf: number;
+  warmup: ReturnType<typeof setTimeout> | null;
+  discarded: boolean;
+}
+
+interface UseWhisperRecorderOpts extends RecorderCallbacks {
+  silenceThreshold?: number; // amplitude below this = silence (0-1)
+  silenceTimeout?: number; // ms of silence before auto-stop
 }
 
 export function useWhisperRecorder({
-  onTranscript,
   silenceThreshold = 0.15,
   silenceTimeout = 1800,
+  ...callbacks
 }: UseWhisperRecorderOpts) {
   const [transcript, setTranscript] = useState('');
-  const [isRecording, setIsRecording] = useState(false);
   const [analyser, setAnalyser] = useState<AudioAnalyser | null>(null);
 
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const rafRef = useRef(0);
-  const callbackRef = useRef(onTranscript);
-  callbackRef.current = onTranscript;
+  const sessionRef = useRef<Session | null>(null);
+  // Always call the latest callbacks without restarting the recorder when they change
+  const callbacksRef = useRef(callbacks);
+  useLayoutEffect(() => {
+    callbacksRef.current = callbacks;
+  });
 
-  const cleanup = useCallback(() => {
-    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
-    cancelAnimationFrame(rafRef.current);
-    streamRef.current?.getTracks().forEach(t => t.stop());
-    audioCtxRef.current?.close();
-    recorderRef.current = null;
-    streamRef.current = null;
-    audioCtxRef.current = null;
-    analyserRef.current = null;
-    silenceTimerRef.current = null;
-    setAnalyser(null);
+  // Releases one recording's mic, audio graph and timers. Safe to call twice.
+  const release = useCallback((session: Session) => {
+    if (session.warmup) clearTimeout(session.warmup);
+    cancelAnimationFrame(session.raf);
+    session.stream.getTracks().forEach((t) => t.stop());
+    void session.audioCtx.close().catch(() => {});
+    if (sessionRef.current === session) {
+      sessionRef.current = null;
+      setAnalyser(null);
+    }
   }, []);
 
+  const discard = useCallback(
+    (session: Session | null) => {
+      if (!session) return;
+      session.discarded = true;
+      if (session.recorder.state === 'recording') session.recorder.stop();
+      else release(session);
+    },
+    [release],
+  );
+
   const start = useCallback(async () => {
-    console.log('[Whisper] start() called');
-    if (recorderRef.current) {
-      console.log('[Whisper] already recording, cleaning up first');
-      cleanup();
-    }
+    discard(sessionRef.current);
 
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    streamRef.current = stream;
-
-    // Set up analyser for silence detection
     const audioCtx = new AudioContext();
-    audioCtxRef.current = audioCtx;
-    const source = audioCtx.createMediaStreamSource(stream);
-    const analyser = audioCtx.createAnalyser();
-    analyser.fftSize = 256;
-    source.connect(analyser);
-    analyserRef.current = analyser;
-    const freqData = new Uint8Array(analyser.frequencyBinCount);
+    const node = audioCtx.createAnalyser();
+    node.fftSize = 256;
+    audioCtx.createMediaStreamSource(stream).connect(node);
+    const freqData = new Uint8Array(node.frequencyBinCount);
 
-    // Expose analyser for orb visualization
-    setAnalyser({
-      getAmplitude: () => {
-        analyser.getByteFrequencyData(freqData);
-        let sum = 0;
-        for (let i = 0; i < freqData.length; i++) {
-          const v = freqData[i] / 255;
-          sum += v * v;
-        }
-        return Math.sqrt(sum / freqData.length);
-      },
-      getFrequency: () => {
-        const len = freqData.length;
-        const third = Math.floor(len / 3);
-        let low = 0, mid = 0, high = 0;
-        for (let i = 0; i < third; i++) low += freqData[i];
-        for (let i = third; i < third * 2; i++) mid += freqData[i];
-        for (let i = third * 2; i < len; i++) high += freqData[i];
-        const total = low + mid + high;
-        if (total === 0) return 0;
-        return (mid * 0.5 + high * 1.0) / total;
-      },
-    });
-
-    // MediaRecorder — use webm on Chrome, mp4 on Safari
-    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-      ? 'audio/webm;codecs=opus'
-      : 'audio/mp4';
+    // webm/opus on Chrome and Firefox, mp4 on Safari
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/mp4';
     const recorder = new MediaRecorder(stream, { mimeType });
-    recorderRef.current = recorder;
+    const session: Session = { recorder, stream, audioCtx, raf: 0, warmup: null, discarded: false };
+    sessionRef.current = session;
+    setAnalyser(createAnalyser(node));
 
     const chunks: Blob[] = [];
     recorder.ondataavailable = (e) => {
@@ -95,108 +85,76 @@ export function useWhisperRecorder({
     };
 
     recorder.onstop = async () => {
-      console.log('[Whisper] recorder stopped, chunks:', chunks.length);
-      cleanup();
-      setIsRecording(false);
-
-      if (chunks.length === 0) return;
+      release(session);
+      if (session.discarded) return;
+      if (chunks.length === 0) {
+        callbacksRef.current.onTranscript('');
+        return;
+      }
+      callbacksRef.current.onRecorded();
 
       const blob = new Blob(chunks, { type: mimeType });
-      console.log(`[Whisper] audio blob: ${blob.size} bytes, type: ${mimeType}`);
-
-      // Send to server for Whisper transcription
-      const formData = new FormData();
-      const ext = mimeType.includes('webm') ? 'webm' : 'm4a';
-      formData.append('audio', blob, `recording.${ext}`);
+      debugLog(`[Whisper] sending ${blob.size} bytes (${mimeType})`);
+      const form = new FormData();
+      form.append('audio', blob, `recording.${mimeType.includes('webm') ? 'webm' : 'm4a'}`);
 
       try {
         setTranscript('...');
-        const res = await fetch('/api/transcribe', {
-          method: 'POST',
-          body: formData,
-        });
-        if (!res.ok) throw new Error(`Transcribe failed: ${res.status}`);
-        const { text } = await res.json();
-        console.log(`[Whisper] transcript: "${text}"`);
-        if (text && text.trim()) {
-          setTranscript(text.trim());
-          callbackRef.current(text.trim());
-        } else {
-          setTranscript('');
-        }
-      } catch (err: any) {
-        console.error('[Whisper] transcription error:', err.message);
+        const res = await fetch('/api/transcribe', { method: 'POST', body: form });
+        if (!res.ok) throw await errorFrom(res);
+        const text = String((await res.json()).text ?? '').trim();
+        debugLog(`[Whisper] transcript: "${text}"`);
+        setTranscript(text);
+        if (!session.discarded) callbacksRef.current.onTranscript(text);
+      } catch (err) {
         setTranscript('');
+        if (!session.discarded) callbacksRef.current.onError(err);
       }
     };
 
-    // Wait for recorder to actually start before signaling ready
+    // Wait for the recorder to actually start before signalling ready, so no words are lost
     await new Promise<void>((resolve) => {
       recorder.onstart = () => resolve();
       recorder.start(250);
     });
-    setIsRecording(true);
     setTranscript('');
 
-    // Silence detection loop
-    // Speech threshold is higher — must clearly be talking, not just background noise
-    // Silence threshold is lower — once speech is confirmed, detect when they stop
-    const speechThreshold = silenceThreshold * 2; // ~0.30 to confirm speech
+    // Two thresholds: a higher one to confirm real speech (not background noise),
+    // then a lower one to notice when the speaker has stopped.
+    const speechThreshold = silenceThreshold * 2;
     let hasHeardSpeech = false;
     let silentSince: number | null = null;
 
     const checkSilence = () => {
-      if (!recorderRef.current || recorderRef.current.state !== 'recording') return;
-
-      analyser.getByteFrequencyData(freqData);
-      let sum = 0;
-      for (let i = 0; i < freqData.length; i++) {
-        const v = freqData[i] / 255;
-        sum += v * v;
-      }
-      const rms = Math.sqrt(sum / freqData.length);
+      if (session.discarded || recorder.state !== 'recording') return;
+      node.getByteFrequencyData(freqData);
+      const level = rms(freqData);
 
       if (!hasHeardSpeech) {
-        // Waiting for clear speech
-        if (rms >= speechThreshold) {
-          console.log(`[Whisper] speech detected (rms: ${rms.toFixed(3)})`);
+        if (level >= speechThreshold) {
+          debugLog(`[Whisper] speech detected (rms ${level.toFixed(3)})`);
           hasHeardSpeech = true;
-          silentSince = null;
         }
-      } else {
-        // Speech confirmed — now detect silence
-        if (rms >= silenceThreshold) {
-          silentSince = null;
-        } else {
-          if (silentSince === null) silentSince = Date.now();
-          else if (Date.now() - silentSince > silenceTimeout) {
-            console.log('[Whisper] silence after speech detected, stopping');
-            recorderRef.current?.stop();
-            return;
-          }
-        }
+      } else if (level >= silenceThreshold) {
+        silentSince = null;
+      } else if (silentSince === null) {
+        silentSince = performance.now();
+      } else if (performance.now() - silentSince > silenceTimeout) {
+        debugLog('[Whisper] silence after speech, stopping');
+        recorder.stop();
+        return;
       }
-
-      rafRef.current = requestAnimationFrame(checkSilence);
+      session.raf = requestAnimationFrame(checkSilence);
     };
 
-    // Give mic 1s to warm up before starting silence detection
-    setTimeout(() => {
-      rafRef.current = requestAnimationFrame(checkSilence);
+    // Give the mic a moment to warm up before listening for silence
+    session.warmup = setTimeout(() => {
+      session.raf = requestAnimationFrame(checkSilence);
     }, 1000);
+  }, [discard, release, silenceThreshold, silenceTimeout]);
 
-    console.log('[Whisper] recording started');
-  }, [cleanup, silenceThreshold, silenceTimeout]);
+  /** Stops recording and throws the audio away (used when the person taps to cancel). */
+  const cancel = useCallback(() => discard(sessionRef.current), [discard]);
 
-  const stop = useCallback(() => {
-    console.log('[Whisper] stop() called');
-    if (recorderRef.current && recorderRef.current.state === 'recording') {
-      recorderRef.current.stop();
-    } else {
-      cleanup();
-      setIsRecording(false);
-    }
-  }, [cleanup]);
-
-  return { transcript, isRecording, analyser, start, stop };
+  return { transcript, analyser, start, cancel };
 }

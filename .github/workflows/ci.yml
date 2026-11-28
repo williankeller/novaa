@@ -26,5 +26,8 @@ jobs:
         working-directory: server
       - run: npm ci
         working-directory: client
+      - run: npm run lint
+      - run: npm run format:check
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
