@@ -1,0 +1,40 @@
+# Contributing to Nova
+
+Thanks for wanting to help! Nova is a small project, so the process is light.
+
+## Setup
+
+```bash
+npm run install:all
+cp server/.env.example server/.env   # add your OPENAI_API_KEY
+npm run dev                          # client on :5173, server on :3001
+```
+
+You only need an OpenAI key for the voice loop. To work on the orb itself (rendering, states, animation), you can run without one and switch states from the API:
+
+```bash
+curl -X POST localhost:3001/api/state -H "Content-Type: application/json" -d '{"state":"speaking"}'
+```
+
+Open `http://localhost:5173/?debug=true` to see what the pipeline is doing.
+
+## Where things live
+
+- **How the orb looks**: `client/src/engine/states.ts` holds each state's colors, size and wave settings. `renderer.ts` draws them.
+- **The voice loop**: `client/src/hooks/useVoicePipeline.ts` and `useWhisperRecorder.ts`, which handles silence detection.
+- **Personality and the OpenAI calls**: `server/src/index.ts`.
+
+## Making a change
+
+1. For anything bigger than a small fix, open an issue first so we can agree on the approach.
+2. Branch off `main`, and keep each PR focused on one thing.
+3. Run `npm run typecheck` before you push. CI runs it along with a full build.
+4. If your change is visual, put a screenshot or short clip in the PR, because the orb is hard to review from a diff.
+
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`…).
+
+## Ground rules
+
+- Never commit API keys or `.env` files.
+- Keep the orb smooth: check that your change still runs at 60fps, especially on a phone.
+- Be kind. This project follows the [Code of Conduct](CODE_OF_CONDUCT.md).

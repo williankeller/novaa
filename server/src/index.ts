@@ -43,7 +43,7 @@ function getTimeContext(timezone?: string): string {
 function buildSystemPrompt(timezone?: string): string {
   return NOVA_BASE_PROMPT + getTimeContext(timezone);
 }
-console.log(`[Nova] OpenAI key loaded: ${OPENAI_API_KEY ? 'yes (' + OPENAI_API_KEY.slice(0, 8) + '...)' : 'NO — set OPENAI_API_KEY in server/.env'}`);
+console.log(`[Nova] OpenAI key loaded: ${OPENAI_API_KEY ? 'yes' : 'NO — copy server/.env.example to server/.env and set OPENAI_API_KEY'}`);
 
 const app = express();
 const server = createServer(app);
@@ -338,7 +338,7 @@ io.on('connection', (socket) => {
   });
 });
 
-const PORT = 3001;
+const PORT = Number(process.env.PORT) || 3001;
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Nova] Server running on http://0.0.0.0:${PORT}`);
 });

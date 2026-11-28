@@ -1,74 +1,81 @@
-# Nova
+<p align="center">
+  <img src=".github/assets/logo.svg" width="120" alt="Nova logo" />
+</p>
 
-An AI presence indicator — a living, breathing visual that makes an AI feel alive.
+<h1 align="center">Nova</h1>
 
-Think Siri's orb, Cortana's ring, or the HAL 9000 eye — but more organic and emotional. Nova is a real-time canvas-rendered orb that communicates AI state through color, motion, and energy.
+<p align="center">
+  A voice AI that lives as a glowing orb on your screen.<br />
+  Tap it, talk to it, and watch it listen, think and speak.
+</p>
 
-## States
+<p align="center">
+  <a href="https://github.com/williankeller/novaa/actions/workflows/ci.yml"><img src="https://github.com/williankeller/novaa/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-6366f1" alt="MIT license" /></a>
+  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-a855f7" alt="PRs welcome" /></a>
+</p>
 
-Nova expresses four distinct emotional states, each with its own personality:
+---
 
-- **Idle** — calm, deep indigo with slow breathing. Minimal energy, just enough to feel alive. A heartbeat at rest.
-- **Listening** — cyan/teal shift, responsive waves, particles pick up speed. It's paying attention.
-- **Thinking** — warm orange tones, faster rotation, contracted size. Pulled inward like someone concentrating deeply.
-- **Speaking** — purple/violet explosion of energy. Wave amplitude cranks up, orbital rings intensify, particles swarm.
-
-All transitions are smoothly interpolated — colors, radius, wave intensity, particle behavior — so it never jumps, it morphs.
-
-## Architecture
+Nova is not a chat window. It's a presence: a canvas-rendered orb that breathes while idle and reacts to your voice and its own in real time. Under the hood it's a small voice loop:
 
 ```
-nova/
-├── client/          React 19 + Vite 6 + TypeScript
-│   └── src/
-│       ├── engine/  Canvas rendering pipeline (math, states, particles, renderer)
-│       ├── components/  NovaOrb (canvas) + Controls (state buttons)
-│       └── hooks/   Socket.io client hook
-└── server/          Node.js + Express + Socket.io
+mic → silence detection → Whisper (speech-to-text) → GPT-4o mini → TTS → speaker
 ```
 
-The client renders the orb on a Canvas element. The server manages state via Socket.io, enabling real-time sync across all connected clients. State can also be changed via REST API, making it easy to plug into any AI pipeline.
+The orb has four states, and it morphs smoothly between them:
 
-## Getting Started
+| State         | Look                                            |
+| ------------- | ----------------------------------------------- |
+| **Idle**      | Deep indigo, slow breathing                     |
+| **Listening** | Cyan, waves follow your microphone              |
+| **Thinking**  | Warm orange, contracted and spinning faster     |
+| **Speaking**  | Violet, waves follow Nova's voice               |
+
+## Quick start
+
+You need **Node.js 20+** and an **[OpenAI API key](https://platform.openai.com/api-keys)**.
 
 ```bash
-# Install all dependencies
+git clone https://github.com/williankeller/novaa.git
+cd novaa
 npm run install:all
 
-# Start both client and server
+cp server/.env.example server/.env   # then paste your OPENAI_API_KEY into it
 npm run dev
 ```
 
-Open `http://localhost:5173` — the orb renders in idle state. Click the state buttons to transition between states, or use the demo mode to cycle through them automatically.
+Open **http://localhost:5173**, allow microphone access and tap the orb. Tap again to stop. Once Nova finishes speaking, it listens again automatically, so you can just keep talking.
 
-### API
+Add `?debug=true` to the URL to see the current state, pipeline phase and connection status.
 
-Change state from any external system:
+## Drive the orb from anything
+
+The server also exposes the orb's state, so you can plug in your own AI pipeline instead of the built-in one. Every open tab syncs over Socket.io:
 
 ```bash
 curl -X POST http://localhost:3001/api/state \
   -H "Content-Type: application/json" \
-  -d '{"state": "speaking"}'
+  -d '{"state": "thinking"}'
 ```
 
-Valid states: `idle`, `listening`, `thinking`, `speaking`
+## How it's built
 
-### Multi-client sync
+```
+client/   React 19 + Vite + TypeScript
+  src/engine/      Canvas 2D renderer: states, easing, noise, waves
+  src/hooks/       Voice pipeline, Whisper recorder, audio analysers, socket
+  src/components/  The orb + debug overlay
+server/   Node + Express + Socket.io
+  src/index.ts     OpenAI proxy (/api/transcribe, /api/chat, /api/tts) and state sync
+```
 
-Open multiple browser tabs — all tabs sync state in real-time via Socket.io. Change state in one tab (or via the API), and every connected client updates.
+Your API key stays on the server and the browser never sees it. Conversation memory is in-memory only (the last 10 exchanges per session) and is gone when the server restarts. Nova's personality lives in `NOVA_BASE_PROMPT` in [`server/src/index.ts`](server/src/index.ts). Tweak it and make it yours.
 
-## Future
+## Contributing
 
-- **Audio reactivity** — replace manual buttons with Web Audio API's `AnalyserNode` to drive wave amplitude and pulse speed from microphone input or TTS output in real-time
-- **AI pipeline integration** — connect to LLM inference pipelines to reflect actual processing states (receiving input → thinking → streaming response)
-- **Custom themes** — user-defined color palettes and state configurations
-- **Ambient mode** — full-screen, always-on display for ambient AI presence
-- **Accessibility** — screen reader announcements for state changes, reduced motion preferences
-- **Mobile** — touch gestures for state control, responsive canvas scaling
-- **Embeddable widget** — package as a drop-in component for any web app
+Ideas, bug reports and PRs are all welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) to get set up. If you're looking for somewhere to start, check the issues labelled [`good first issue`](https://github.com/williankeller/novaa/labels/good%20first%20issue).
 
-## Tech Stack
+## License
 
-- **Frontend**: React 19, Vite 6, TypeScript, Canvas 2D
-- **Backend**: Node.js, Express, Socket.io
-- **Fonts**: Outfit + JetBrains Mono
+[MIT](LICENSE) © Willian Keller

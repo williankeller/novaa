@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest an idea for Nova
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like Nova to do?
+      description: Describe the problem or the experience you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How might it work?
+      description: Optional. Sketches, references and other orbs you like are all welcome.
