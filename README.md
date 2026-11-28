@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/logo.svg" width="120" alt="Nova logo" />
+  <img src=".github/assets/logo.webp" width="140" alt="Nova: an animated orb cycling through idle, listening, thinking and speaking" />
 </p>
 
 <h1 align="center">Nova</h1>

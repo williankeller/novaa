@@ -23,6 +23,7 @@ Open `http://localhost:5173/?debug=true` to see what the pipeline is doing.
 - **How the orb looks**: `client/src/engine/states.ts` holds each state's colors, size and wave settings. `renderer.ts` draws them.
 - **The voice loop**: `client/src/hooks/useVoicePipeline.ts` and `useWhisperRecorder.ts`, which handles silence detection.
 - **Personality and the OpenAI calls**: `server/src/index.ts`.
+- **The README logo**: rendered by the real engine. If you change how the orb looks, run `npm run logo` to regenerate it (you need `ffmpeg` installed).
 
 ## Making a change
 
