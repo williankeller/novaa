@@ -78,10 +78,28 @@ body,
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Keyboard focus: a soft halo around the orb itself, not a frame around the screen.
+   The orb's radius is about 25% of the smaller screen side (see engine/states.ts). */
+.orb-button::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46vmin;
+  height: 46vmin;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px transparent;
+  transition: box-shadow 0.25s ease;
+  pointer-events: none;
+}
+
 .orb-button:focus-visible {
-  outline: 2px solid rgba(129, 140, 248, 0.55);
-  outline-offset: -12px;
-  border-radius: 20px;
+  outline: none;
+}
+
+.orb-button:focus-visible::after {
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.45);
 }
 
 .status-message {
