@@ -114,15 +114,15 @@ kbd {
 
 h1 {
   margin: 0;
-  font-size: clamp(4rem, 13vw, 8.5rem);
-  font-weight: 700;
-  line-height: 0.9;
-  letter-spacing: -0.045em;
+  font-size: clamp(2.75rem, 7vw, 4.5rem);
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: -0.035em;
 }
 
 .tagline {
   max-width: 30rem;
-  margin: 1.1rem auto 0;
+  margin: 0.8rem auto 0;
   font-size: 1.3rem;
   line-height: 1.4;
   color: var(--muted);
