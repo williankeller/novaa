@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Novaa | A voice AI that lives as a glowing orb</title>
+    <meta
+      name="description"
+      content="Novaa is an open-source voice assistant you run on your own computer. Talk or type to a living orb that listens, thinks and speaks. Works with OpenAI, Ollama, or an AI that runs right in your browser."
+    />
+    <meta property="og:title" content="Novaa | A voice AI that lives as a glowing orb" />
+    <meta
+      property="og:description"
+      content="Open-source voice assistant for your own computer. OpenAI, Ollama, or fully in your browser."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="hero" data-state="idle">
+      <div class="orb-wrap"><canvas class="orb" aria-hidden="true"></canvas></div>
+
+      <div class="hero-text">
+        <h1>Novaa</h1>
+        <p class="tagline">A voice AI that lives as a glowing orb on your screen. It runs on your computer.</p>
+
+        <div class="dial" role="radiogroup" aria-label="Show Novaa's states">
+          <span class="dial-lead">Novaa is</span>
+          <button type="button" role="radio" data-state="idle" aria-checked="true">idle</button>
+          <button type="button" role="radio" data-state="listening" aria-checked="false">listening</button>
+          <button type="button" role="radio" data-state="thinking" aria-checked="false">thinking</button>
+          <button type="button" role="radio" data-state="speaking" aria-checked="false">speaking</button>
+        </div>
+        <p class="dial-note" aria-live="polite">
+          <span class="dial-caption">Deep indigo, slow breathing. Waiting for you.</span>
+          <button type="button" class="mic-btn">Let it hear you</button>
+        </p>
+
+        <nav class="hero-links" aria-label="Get Novaa">
+          <a class="btn btn-primary" href="https://github.com/williankeller/novaa">See it on GitHub</a>
+          <a class="btn" href="#install">Install it</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="block" aria-labelledby="loop">
+        <h2 id="loop">How a reply happens</h2>
+        <p class="lede">
+          Novaa doesn't wait for the whole answer. It starts talking as soon as the first sentence is written, so a
+          reply begins in about a second.
+        </p>
+        <ol class="pipeline">
+          <li><strong>You talk</strong><span>Hold Space, or just start speaking</span></li>
+          <li><strong>It hears you</strong><span>Speech becomes text when you pause</span></li>
+          <li><strong>It thinks</strong><span>The AI writes a reply, word by word</span></li>
+          <li><strong>It speaks</strong><span>Each sentence is spoken as soon as it's ready</span></li>
+        </ol>
+      </section>
+
+      <section class="block" aria-labelledby="features">
+        <h2 id="features">What it does</h2>
+        <dl class="features">
+          <div>
+            <dt>Talk or type</dt>
+            <dd>Tap the orb to talk, or press <kbd>/</kbd> to chat. Both share one conversation.</dd>
+          </div>
+          <div>
+            <dt>Listens like a person</dt>
+            <dd>Hold <kbd>Space</kbd> to talk, or cut in while it speaks and it stops to listen.</dd>
+          </div>
+          <div>
+            <dt>Remembers you</dt>
+            <dd>Your city, your cat's name, how you like answers. You can see and delete every memory.</dd>
+          </div>
+          <div>
+            <dt>Small jobs</dt>
+            <dd>"Set a 10 minute timer for the pasta." "Do I need an umbrella in Lisbon?"</dd>
+          </div>
+          <div>
+            <dt>Its own personality</dt>
+            <dd>Warm, calm, playful or concise, plus instructions in your own words.</dd>
+          </div>
+          <div>
+            <dt>Yours to change</dt>
+            <dd>MIT licensed, TypeScript, React and Node. The orb is a small canvas engine you can restyle.</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="block" aria-labelledby="brain">
+        <h2 id="brain">Choose where its AI runs</h2>
+        <p class="lede">Switch any time from the Settings tab. No config files.</p>
+        <div class="table-wrap">
+          <table class="compare">
+            <thead>
+              <tr>
+                <th scope="col"><span class="sr-only">Option</span></th>
+                <th scope="col">OpenAI</th>
+                <th scope="col">Ollama</th>
+                <th scope="col">In your browser</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Cost</th>
+                <td>Pay as you go with your API key</td>
+                <td>Free</td>
+                <td>Free</td>
+              </tr>
+              <tr>
+                <th scope="row">Your words stay</th>
+                <td>Sent to OpenAI</td>
+                <td>On your computer</td>
+                <td>On your computer</td>
+              </tr>
+              <tr>
+                <th scope="row">Setup</th>
+                <td>Paste a key</td>
+                <td>Install Ollama, pull a model</td>
+                <td>One download (1 to 2.3 GB) in Chrome or Edge</td>
+              </tr>
+              <tr>
+                <th scope="row">Voice</th>
+                <td>Natural OpenAI voices</td>
+                <td>Your browser's voices</td>
+                <td>Your browser's voices</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="block" id="install" aria-labelledby="install-title">
+        <h2 id="install-title">Install it</h2>
+        <p class="lede">You need Node.js 22 or newer. Then open <a href="http://localhost:5173">localhost:5173</a>.</p>
+        <div class="code">
+          <pre><code>git clone https://github.com/williankeller/novaa.git
+cd novaa
+npm run install:all
+npm run dev</code></pre>
+          <button type="button" class="copy-btn">Copy</button>
+        </div>
+        <p class="after-code">
+          No API key? Open Settings and pick <strong>In browser</strong> or <strong>Ollama</strong>. Novaa only answers
+          on your own computer unless you open it up.
+        </p>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p>
+        Novaa is open source under the MIT license.
+        <a href="https://github.com/williankeller/novaa">Source, issues and contributions on GitHub</a>.
+      </p>
+    </footer>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
