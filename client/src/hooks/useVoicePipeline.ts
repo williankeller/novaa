@@ -1,9 +1,12 @@
 import { useRef, useState, useCallback, useEffect, useLayoutEffect } from 'react';
 import { useWhisperRecorder } from './useWhisperRecorder';
 import type { AudioAnalyser } from '../lib/audio';
-import { ApiError, friendlyError, postJson, readNdjson } from '../lib/api';
+import { friendlyError, postJson } from '../lib/api';
+import { streamChat, type ClientAction } from '../lib/chat';
+import { getSessionId, timezone } from '../lib/session';
 import { SpeechPlayer } from '../lib/speechPlayer';
 import type { NovaStateName } from '../engine/states';
+import type { ConversationLog } from './useConversationLog';
 
 export type PipelinePhase = NovaStateName;
 
@@ -19,33 +22,28 @@ export interface VoicePipeline {
   micAnalyser: AudioAnalyser | null;
 }
 
-interface ChatLine {
-  sentence?: string;
-  done?: boolean;
-  error?: string;
-}
-
 /** One request/response cycle (greeting or reply). Aborting it stops its fetches and audio. */
 interface Turn {
   abort: AbortController;
   player: SpeechPlayer | null;
 }
 
-// Stable session ID for conversation memory (survives page refreshes, not new tabs)
-function getSessionId(): string {
-  let id = sessionStorage.getItem('novaa-session');
-  if (!id) {
-    id = crypto.randomUUID();
-    sessionStorage.setItem('novaa-session', id);
-  }
-  return id;
-}
-
-const SESSION_ID = getSessionId();
-const timezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function useVoicePipeline(): VoicePipeline {
+export interface VoicePipelineOptions {
+  /** Where what's said (both sides) is written down, for the chat panel. */
+  log: ConversationLog;
+  /** Runs things tools ask for, like starting a timer. */
+  onAction: (action: ClientAction) => void;
+}
+
+export function useVoicePipeline({ log, onAction }: VoicePipelineOptions): VoicePipeline {
+  // Latest log/onAction for the async conversation steps, without restarting them
+  const deps = useRef({ log, onAction });
+  useLayoutEffect(() => {
+    deps.current = { log, onAction };
+  });
+
   const [phase, setPhase] = useState<PipelinePhase>('idle');
   const [reply, setReply] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -119,8 +117,10 @@ export function useVoicePipeline(): VoicePipeline {
     },
     onTranscript: (text) => {
       if (!activeRef.current) return;
-      if (text) respondRef.current(text);
-      else void listen(); // nothing intelligible: just keep listening
+      if (text) {
+        deps.current.log.add('user', text, 'voice');
+        respondRef.current(text);
+      } else void listen(); // nothing intelligible: just keep listening
     },
     onError: stopWithError,
   });
@@ -134,17 +134,15 @@ export function useVoicePipeline(): VoicePipeline {
       setPhase('thinking');
       setReply('');
       speak(turn, async (player) => {
-        const res = await postJson(
-          '/api/chat',
-          { text, sessionId: SESSION_ID, timezone: timezone() },
-          turn.abort.signal,
-        );
         let full = '';
-        for await (const line of readNdjson<ChatLine>(res.body!)) {
-          if (line.error) throw new ApiError(line.error);
+        let replyId: string | null = null;
+        for await (const line of streamChat(text, 'voice', turn.abort.signal)) {
+          if (line.action) deps.current.onAction(line.action);
           if (line.sentence) {
             full = full ? `${full} ${line.sentence}` : line.sentence;
             setReply(full);
+            if (replyId) deps.current.log.update(replyId, full);
+            else replyId = deps.current.log.add('assistant', full, 'voice');
             player.say(line.sentence);
           }
         }
@@ -172,10 +170,15 @@ export function useVoicePipeline(): VoicePipeline {
     try {
       // Novaa speaks first
       await speak(turn, async (player) => {
-        const res = await postJson('/api/greet', { sessionId: SESSION_ID, timezone: timezone() }, turn.abort.signal);
+        const res = await postJson(
+          '/api/greet',
+          { sessionId: getSessionId(), timezone: timezone() },
+          turn.abort.signal,
+        );
         const { greeting } = await res.json();
         if (greeting) {
           setReply(greeting);
+          deps.current.log.add('assistant', greeting, 'voice');
           player.say(greeting);
         }
       });

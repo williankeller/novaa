@@ -1,8 +1,30 @@
 import type { Config } from './config.js';
 
-export interface ChatMessage {
-  role: 'system' | 'user' | 'assistant';
-  content: string;
+export interface ToolCall {
+  id: string;
+  name: string;
+  /** Raw JSON string, exactly as the model produced it. */
+  arguments: string;
+}
+
+export type ChatMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string; toolCalls?: ToolCall[] }
+  | { role: 'tool'; toolCallId: string; content: string };
+
+/** A function the model may call, described with JSON Schema. */
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export type StreamEvent = { type: 'text'; text: string } | { type: 'tool_calls'; calls: ToolCall[] };
+
+export interface ChatOptions {
+  maxTokens: number;
+  signal?: AbortSignal;
+  tools?: ToolDefinition[];
 }
 
 export class OpenAIError extends Error {
@@ -26,8 +48,8 @@ export class OpenAIError extends Error {
 
 export interface OpenAIClient {
   chat(messages: ChatMessage[], maxTokens: number): Promise<string>;
-  /** Yields text deltas as the model produces them. */
-  chatStream(messages: ChatMessage[], maxTokens: number, signal?: AbortSignal): AsyncGenerator<string>;
+  /** Yields text deltas as the model produces them, then any tool calls it wants made. */
+  chatStream(messages: ChatMessage[], opts: ChatOptions): AsyncGenerator<StreamEvent>;
   transcribe(audio: Buffer, fileName: string): Promise<string>;
   speech(text: string, signal?: AbortSignal): Promise<ArrayBuffer>;
 }
@@ -36,6 +58,45 @@ type OpenAIConfig = Pick<
   Config,
   'openaiApiKey' | 'openaiBaseUrl' | 'chatModel' | 'transcribeModel' | 'ttsModel' | 'ttsVoice' | 'language'
 >;
+
+/** Converts our message shape to the Chat Completions wire format. */
+export function toWire(message: ChatMessage): Record<string, unknown> {
+  if (message.role === 'tool') {
+    return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
+  }
+  if (message.role === 'assistant' && message.toolCalls?.length) {
+    return {
+      role: 'assistant',
+      content: message.content || null,
+      tool_calls: message.toolCalls.map((c) => ({
+        id: c.id,
+        type: 'function',
+        function: { name: c.name, arguments: c.arguments },
+      })),
+    };
+  }
+  return { role: message.role, content: message.content };
+}
+
+/** Collects tool calls whose id, name and arguments arrive spread over many stream chunks. */
+export class ToolCallCollector {
+  private calls: ToolCall[] = [];
+
+  push(deltas: unknown): void {
+    if (!Array.isArray(deltas)) return;
+    for (const d of deltas) {
+      const index = typeof d?.index === 'number' ? d.index : this.calls.length;
+      const call = (this.calls[index] ??= { id: '', name: '', arguments: '' });
+      if (d.id) call.id = d.id;
+      if (d.function?.name) call.name += d.function.name;
+      if (d.function?.arguments) call.arguments += d.function.arguments;
+    }
+  }
+
+  get result(): ToolCall[] {
+    return this.calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${i}` }));
+  }
+}
 
 export function createOpenAIClient(cfg: OpenAIConfig, fetchImpl: typeof fetch = fetch): OpenAIClient {
   async function call(path: string, init: RequestInit): Promise<Response> {
@@ -55,21 +116,31 @@ export function createOpenAIClient(cfg: OpenAIConfig, fetchImpl: typeof fetch = 
 
   return {
     async chat(messages, maxTokens) {
-      const res = await call('/chat/completions', json({ model: cfg.chatModel, messages, max_tokens: maxTokens }));
+      const res = await call(
+        '/chat/completions',
+        json({ model: cfg.chatModel, messages: messages.map(toWire), max_tokens: maxTokens }),
+      );
       const data = await res.json();
       return data.choices?.[0]?.message?.content ?? '';
     },
 
-    async *chatStream(messages, maxTokens, signal) {
-      const res = await call('/chat/completions', {
-        ...json({ model: cfg.chatModel, messages, max_tokens: maxTokens, stream: true }),
-        signal,
-      });
+    async *chatStream(messages, { maxTokens, signal, tools }) {
+      const body: Record<string, unknown> = {
+        model: cfg.chatModel,
+        messages: messages.map(toWire),
+        max_tokens: maxTokens,
+        stream: true,
+      };
+      if (tools?.length) {
+        body.tools = tools.map((t) => ({ type: 'function', function: t }));
+      }
+      const res = await call('/chat/completions', { ...json(body), signal });
       if (!res.body) return;
 
+      const collector = new ToolCallCollector();
       const decoder = new TextDecoder();
       let buffer = '';
-      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+      read: for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
         buffer += decoder.decode(chunk, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() ?? '';
@@ -77,11 +148,14 @@ export function createOpenAIClient(cfg: OpenAIConfig, fetchImpl: typeof fetch = 
           const trimmed = line.trim();
           if (!trimmed.startsWith('data:')) continue;
           const payload = trimmed.slice(5).trim();
-          if (payload === '[DONE]') return;
-          const delta = JSON.parse(payload).choices?.[0]?.delta?.content;
-          if (delta) yield delta;
+          if (payload === '[DONE]') break read;
+          const delta = JSON.parse(payload).choices?.[0]?.delta;
+          if (delta?.content) yield { type: 'text', text: delta.content };
+          collector.push(delta?.tool_calls);
         }
       }
+      const calls = collector.result;
+      if (calls.length) yield { type: 'tool_calls', calls };
     },
 
     async transcribe(audio, fileName) {

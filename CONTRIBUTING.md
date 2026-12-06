@@ -22,6 +22,8 @@ Open `http://localhost:5173/?debug=true` to see what the pipeline is doing. Test
 
 - **How the orb looks**: `client/src/engine/states.ts` holds each state's colors, size and wave settings. `renderer.ts` draws them. Speeds are tuned per 60fps frame, and the engine scales them to the real refresh rate.
 - **The voice loop**: `client/src/hooks/useVoicePipeline.ts`, `useWhisperRecorder.ts` (silence detection) and `client/src/lib/speechPlayer.ts` (sentence-by-sentence playback).
+- **Text chat and the panel**: `client/src/hooks/useTextChat.ts`, `client/src/components/ChatPanel.tsx`. Voice and text both write to one log (`useConversationLog.ts`).
+- **Tools and memory**: `server/src/tools.ts` (add new abilities here, and tests in `server/test/units.test.ts`) and `server/src/memories.ts`.
 - **Personality**: `server/src/prompt.ts`. **Routes**: `server/src/app.ts`. **OpenAI calls**: `server/src/openai.ts`.
 - **The README logo**: rendered by the real engine. If you change how the orb looks, run `npm run logo` to regenerate it (you need `ffmpeg` installed).
 

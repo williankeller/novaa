@@ -1,7 +1,9 @@
 import 'dotenv/config';
+import { fileURLToPath } from 'node:url';
 
-function flag(value: string | undefined): boolean {
-  return value === '1' || value?.toLowerCase() === 'true';
+function flag(value: string | undefined, fallback = false): boolean {
+  if (value === undefined || value === '') return fallback;
+  return value === '1' || value.toLowerCase() === 'true';
 }
 
 export const config = {
@@ -16,6 +18,12 @@ export const config = {
   /** ISO-639-1 code (e.g. "en"). Empty = let the model auto-detect. */
   language: process.env.NOVA_LANGUAGE || '',
   memoryTtlMinutes: Number(process.env.NOVA_MEMORY_TTL_MINUTES) || 30,
+  /** Remember facts about the person across conversations and restarts. */
+  longTermMemory: flag(process.env.NOVA_LONG_TERM_MEMORY, true),
+  /** Where long-term memories are stored (default: server/data/memories.json). */
+  memoryFile: process.env.NOVA_MEMORY_FILE || fileURLToPath(new URL('../data/memories.json', import.meta.url)),
+  /** Let the model use tools (weather, timers, memory). Turn off for providers without function calling. */
+  tools: flag(process.env.NOVA_TOOLS, true),
   /** Logs transcripts and replies. Off by default so conversations stay out of logs. */
   debug: flag(process.env.NOVA_DEBUG),
 };

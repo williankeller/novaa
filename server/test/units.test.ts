@@ -2,8 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SentenceSplitter } from '../src/sentences.js';
 import { ConversationStore } from '../src/memory.js';
-import { getTimeContext } from '../src/prompt.js';
-import { createOpenAIClient, OpenAIError } from '../src/openai.js';
+import { buildSystemPrompt, getTimeContext } from '../src/prompt.js';
+import { createOpenAIClient, OpenAIError, type StreamEvent } from '../src/openai.js';
+import { createMemoryBank } from '../src/memories.js';
+import { createToolbox, memoryTools, timerTool, weatherTool } from '../src/tools.js';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 test('SentenceSplitter emits sentences as soon as they are complete', () => {
   const s = new SentenceSplitter(10);
@@ -93,9 +98,34 @@ test('chatStream parses OpenAI server-sent events into deltas', async () => {
       '[DONE]',
     ])) as typeof fetch;
   const client = createOpenAIClient(cfg, fakeFetch);
-  const parts: string[] = [];
-  for await (const d of client.chatStream([], 10)) parts.push(d);
-  assert.deepEqual(parts, ['Hello', ' there']);
+  const parts: StreamEvent[] = [];
+  for await (const e of client.chatStream([], { maxTokens: 10 })) parts.push(e);
+  assert.deepEqual(parts, [
+    { type: 'text', text: 'Hello' },
+    { type: 'text', text: ' there' },
+  ]);
+});
+
+test('chatStream assembles tool calls that arrive in pieces, and sends tools in the request', async () => {
+  const toolDelta = (d: object) => JSON.stringify({ choices: [{ delta: { tool_calls: [d] } }] });
+  let sent: Record<string, unknown> = {};
+  const fakeFetch = (async (_url: string, init: RequestInit) => {
+    sent = JSON.parse(init.body as string);
+    return sseResponse([
+      toolDelta({ index: 0, id: 'call_1', function: { name: 'remember', arguments: '' } }),
+      toolDelta({ index: 0, function: { arguments: '{"fact":' } }),
+      toolDelta({ index: 0, function: { arguments: '"Likes tea"}' } }),
+      '[DONE]',
+    ]);
+  }) as typeof fetch;
+  const client = createOpenAIClient(cfg, fakeFetch);
+  const tools = [{ name: 'remember', description: 'd', parameters: {} }];
+  const events: StreamEvent[] = [];
+  for await (const e of client.chatStream([{ role: 'user', content: 'hi' }], { maxTokens: 10, tools })) events.push(e);
+  assert.deepEqual(events, [
+    { type: 'tool_calls', calls: [{ id: 'call_1', name: 'remember', arguments: '{"fact":"Likes tea"}' }] },
+  ]);
+  assert.deepEqual(sent.tools, [{ type: 'function', function: tools[0] }]);
 });
 
 test('OpenAI errors surface the API message', async () => {
@@ -110,4 +140,93 @@ test('OpenAI errors surface the API message', async () => {
     assert.equal(err.message, 'Incorrect API key provided');
     return true;
   });
+});
+
+test('system prompt adapts to the mode and includes what Novaa remembers', () => {
+  const voice = buildSystemPrompt({ mode: 'voice' });
+  const text = buildSystemPrompt({ mode: 'text', memories: ['Their name is Ana'], tools: true });
+  assert.match(voice, /Never use bullet points, markdown/);
+  assert.doesNotMatch(voice, /remember about them/);
+  assert.match(text, /Light markdown is fine/);
+  assert.match(text, /remember about them[\s\S]*- Their name is Ana/);
+  assert.match(text, /through your tools/);
+});
+
+test('MemoryBank persists across restarts, skips duplicates and forgets by topic', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'novaa-')), 'nested', 'memories.json');
+  const bank = createMemoryBank({ file });
+  const tea = bank.add('Likes green tea');
+  assert.equal(bank.add('  likes GREEN tea ').id, tea.id, 'same fact is not saved twice');
+  bank.add('Has a dog called Biscuit');
+
+  const reloaded = createMemoryBank({ file });
+  assert.deepEqual(
+    reloaded.list().map((m) => m.text),
+    ['Likes green tea', 'Has a dog called Biscuit'],
+  );
+  assert.deepEqual(
+    reloaded.forget('biscuit').map((m) => m.text),
+    ['Has a dog called Biscuit'],
+  );
+  assert.equal(reloaded.remove(tea.id), true);
+  assert.equal(reloaded.remove(tea.id), false);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).memories, []);
+});
+
+test('MemoryBank keeps only the newest memories past its limit', () => {
+  const bank = createMemoryBank({ limit: 2 });
+  for (const t of ['a', 'b', 'c']) bank.add(t);
+  assert.deepEqual(
+    bank.list().map((m) => m.text),
+    ['b', 'c'],
+  );
+});
+
+test('memory tools save and forget, and tell the browser', async () => {
+  const bank = createMemoryBank();
+  const box = createToolbox(memoryTools(bank));
+  const saved = await box.run({ id: '1', name: 'remember', arguments: '{"fact":"Lives in Porto"}' });
+  assert.deepEqual(saved.action, { type: 'memory', change: 'saved', text: 'Lives in Porto' });
+  const forgot = await box.run({ id: '2', name: 'forget', arguments: '{"about":"porto"}' });
+  assert.equal(forgot.action?.type, 'memory');
+  assert.equal(bank.list().length, 0);
+  assert.match((await box.run({ id: '3', name: 'forget', arguments: '{"about":"x"}' })).output, /nothing/);
+});
+
+test('toolbox reports bad calls back to the model instead of throwing', async () => {
+  const box = createToolbox([timerTool]);
+  assert.match((await box.run({ id: '1', name: 'nope', arguments: '{}' })).output, /no tool called nope/);
+  assert.match((await box.run({ id: '1', name: 'set_timer', arguments: '{oops' })).output, /not valid JSON/);
+  assert.match((await box.run({ id: '1', name: 'set_timer', arguments: '{"seconds":0}' })).output, /between/);
+  assert.deepEqual(
+    (await box.run({ id: '1', name: 'set_timer', arguments: '{"seconds":300,"label":"pasta"}' })).action,
+    {
+      type: 'timer',
+      seconds: 300,
+      label: 'pasta',
+    },
+  );
+});
+
+test('weather tool geocodes the city and summarises the forecast', async () => {
+  const urls: string[] = [];
+  const fakeFetch = (async (url: string) => {
+    urls.push(url);
+    const body = url.includes('geocoding')
+      ? { results: [{ name: 'Lisbon', country: 'Portugal', latitude: 38.7, longitude: -9.1 }] }
+      : {
+          current: { temperature_2m: 20, apparent_temperature: 19.4, weather_code: 2, wind_speed_10m: 11.6 },
+          daily: { temperature_2m_max: [22], temperature_2m_min: [14], precipitation_probability_max: [10] },
+        };
+    return new Response(JSON.stringify(body));
+  }) as typeof fetch;
+  const { output } = await weatherTool(fakeFetch).run({ location: 'Lisbon, Portugal' });
+  assert.match(urls[0], /name=Lisbon&|name=Lisbon$/);
+  assert.match(urls[1], /latitude=38.7&longitude=-9.1/);
+  assert.match(output, /Lisbon, Portugal: partly cloudy, 20°C \(68°F\).*wind 12 km\/h.*high 22°C.*10% chance of rain/);
+});
+
+test('weather tool says so when the place is unknown', async () => {
+  const fakeFetch = (async () => new Response(JSON.stringify({}))) as unknown as typeof fetch;
+  assert.match((await weatherTool(fakeFetch).run({ location: 'Atlantis' })).output, /Couldn't find/);
 });
