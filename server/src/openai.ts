@@ -1,5 +1,3 @@
-import type { Config } from './config.js';
-
 export interface ToolCall {
   id: string;
   name: string;
@@ -42,7 +40,7 @@ export class OpenAIError extends Error {
     } catch {
       // not JSON — fall through
     }
-    return `OpenAI request failed (${status})`;
+    return `The AI request failed (${status})`;
   }
 }
 
@@ -52,12 +50,20 @@ export interface OpenAIClient {
   chatStream(messages: ChatMessage[], opts: ChatOptions): AsyncGenerator<StreamEvent>;
   transcribe(audio: Buffer, fileName: string): Promise<string>;
   speech(text: string, signal?: AbortSignal): Promise<ArrayBuffer>;
+  /** Model IDs the provider offers (for the Settings tab). */
+  listModels(): Promise<string[]>;
 }
 
-type OpenAIConfig = Pick<
-  Config,
-  'openaiApiKey' | 'openaiBaseUrl' | 'chatModel' | 'transcribeModel' | 'ttsModel' | 'ttsVoice' | 'language'
->;
+/** Where and how to call the API. Read on every request, so Settings changes apply right away. */
+export interface ClientConfig {
+  apiKey: string;
+  baseUrl: string;
+  chatModel: string;
+  transcribeModel: string;
+  ttsModel: string;
+  ttsVoice: string;
+  language: string;
+}
 
 /** Converts our message shape to the Chat Completions wire format. */
 export function toWire(message: ChatMessage): Record<string, unknown> {
@@ -98,12 +104,26 @@ export class ToolCallCollector {
   }
 }
 
-export function createOpenAIClient(cfg: OpenAIConfig, fetchImpl: typeof fetch = fetch): OpenAIClient {
+export function createOpenAIClient(
+  getConfig: ClientConfig | (() => ClientConfig),
+  fetchImpl: typeof fetch = fetch,
+): OpenAIClient {
+  const cfgOf = typeof getConfig === 'function' ? getConfig : () => getConfig;
+
   async function call(path: string, init: RequestInit): Promise<Response> {
-    const res = await fetchImpl(`${cfg.openaiBaseUrl}${path}`, {
-      ...init,
-      headers: { Authorization: `Bearer ${cfg.openaiApiKey}`, ...init.headers },
-    });
+    const { apiKey, baseUrl } = cfgOf();
+    // Local servers like Ollama need no key
+    const auth: Record<string, string> = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
+    let res: Response;
+    try {
+      res = await fetchImpl(`${baseUrl}${path}`, { ...init, headers: { ...auth, ...init.headers } });
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') throw err;
+      throw new OpenAIError(
+        0,
+        JSON.stringify({ error: { message: `Can't reach the AI at ${baseUrl}. Is it running?` } }),
+      );
+    }
     if (!res.ok) throw new OpenAIError(res.status, await res.text());
     return res;
   }
@@ -116,6 +136,7 @@ export function createOpenAIClient(cfg: OpenAIConfig, fetchImpl: typeof fetch = 
 
   return {
     async chat(messages, maxTokens) {
+      const cfg = cfgOf();
       const res = await call(
         '/chat/completions',
         json({ model: cfg.chatModel, messages: messages.map(toWire), max_tokens: maxTokens }),
@@ -125,6 +146,7 @@ export function createOpenAIClient(cfg: OpenAIConfig, fetchImpl: typeof fetch = 
     },
 
     async *chatStream(messages, { maxTokens, signal, tools }) {
+      const cfg = cfgOf();
       const body: Record<string, unknown> = {
         model: cfg.chatModel,
         messages: messages.map(toWire),
@@ -159,6 +181,7 @@ export function createOpenAIClient(cfg: OpenAIConfig, fetchImpl: typeof fetch = 
     },
 
     async transcribe(audio, fileName) {
+      const cfg = cfgOf();
       const form = new FormData();
       form.append('file', new Blob([new Uint8Array(audio)]), fileName);
       form.append('model', cfg.transcribeModel);
@@ -169,11 +192,19 @@ export function createOpenAIClient(cfg: OpenAIConfig, fetchImpl: typeof fetch = 
     },
 
     async speech(text, signal) {
+      const cfg = cfgOf();
       const res = await call('/audio/speech', {
         ...json({ model: cfg.ttsModel, voice: cfg.ttsVoice, input: text, response_format: 'mp3' }),
         signal,
       });
       return res.arrayBuffer();
+    },
+
+    async listModels() {
+      const res = await call('/models', { method: 'GET' });
+      const data = await res.json();
+      const ids: unknown[] = Array.isArray(data?.data) ? data.data.map((m: { id?: unknown }) => m?.id) : [];
+      return ids.filter((id): id is string => typeof id === 'string').sort();
     },
   };
 }

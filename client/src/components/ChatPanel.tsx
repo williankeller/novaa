@@ -2,7 +2,12 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import type { ConversationLog } from '../hooks/useConversationLog';
 import type { TextChat } from '../hooks/useTextChat';
 import { useMemories } from '../hooks/useMemories';
+import type { ServerStatus } from '../hooks/useServerStatus';
+import type { Preferences } from '../lib/preferences';
+import SettingsTab from './SettingsTab';
 import './ChatPanel.css';
+
+export type PanelTab = 'chat' | 'memory' | 'settings';
 
 interface ChatPanelProps {
   log: ConversationLog;
@@ -11,12 +16,33 @@ interface ChatPanelProps {
   memoryVersion: number;
   onClose: () => void;
   onNewChat: () => void;
+  tab: PanelTab;
+  onTabChange: (tab: PanelTab) => void;
+  status: ServerStatus;
+  onSettingsSaved: () => void;
+  prefs: Preferences;
+  setPrefs: (patch: Partial<Preferences>) => void;
 }
 
-type Tab = 'chat' | 'memory';
+const TABS: [PanelTab, string][] = [
+  ['chat', 'Chat'],
+  ['memory', 'Memory'],
+  ['settings', 'Settings'],
+];
 
-export default function ChatPanel({ log, chat, memoryVersion, onClose, onNewChat }: ChatPanelProps) {
-  const [tab, setTab] = useState<Tab>('chat');
+export default function ChatPanel({
+  log,
+  chat,
+  memoryVersion,
+  onClose,
+  onNewChat,
+  tab,
+  onTabChange: setTab,
+  status,
+  onSettingsSaved,
+  prefs,
+  setPrefs,
+}: ChatPanelProps) {
   const [draft, setDraft] = useState('');
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const listRef = useRef<HTMLOListElement>(null);
@@ -46,12 +72,11 @@ export default function ChatPanel({ log, chat, memoryVersion, onClose, onNewChat
     <aside className="chat-panel" aria-label="Chat with Novaa">
       <header className="chat-header">
         <div className="chat-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === 'chat'} onClick={() => setTab('chat')}>
-            Chat
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'memory'} onClick={() => setTab('memory')}>
-            Memory
-          </button>
+          {TABS.map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
+              {label}
+            </button>
+          ))}
         </div>
         <div className="chat-header-actions">
           {tab === 'chat' && log.entries.length > 0 && (
@@ -125,8 +150,10 @@ export default function ChatPanel({ log, chat, memoryVersion, onClose, onNewChat
             )}
           </form>
         </>
-      ) : (
+      ) : tab === 'memory' ? (
         <MemoryTab version={memoryVersion} />
+      ) : (
+        <SettingsTab status={status} onSaved={onSettingsSaved} prefs={prefs} setPrefs={setPrefs} />
       )}
     </aside>
   );

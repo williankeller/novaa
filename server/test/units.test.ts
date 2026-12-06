@@ -6,6 +6,7 @@ import { buildSystemPrompt, getTimeContext } from '../src/prompt.js';
 import { createOpenAIClient, OpenAIError, type StreamEvent } from '../src/openai.js';
 import { createMemoryBank } from '../src/memories.js';
 import { createToolbox, memoryTools, timerTool, weatherTool } from '../src/tools.js';
+import { SettingsStore, guessProvider, type EnvSettings } from '../src/settings.js';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -79,8 +80,8 @@ function sseResponse(events: string[]): Response {
 }
 
 const cfg = {
-  openaiApiKey: 'sk-test',
-  openaiBaseUrl: 'https://api.openai.com/v1',
+  apiKey: 'sk-test',
+  baseUrl: 'https://api.openai.com/v1',
   chatModel: 'm',
   transcribeModel: 't',
   ttsModel: 's',
@@ -229,4 +230,99 @@ test('weather tool geocodes the city and summarises the forecast', async () => {
 test('weather tool says so when the place is unknown', async () => {
   const fakeFetch = (async () => new Response(JSON.stringify({}))) as unknown as typeof fetch;
   assert.match((await weatherTool(fakeFetch).run({ location: 'Atlantis' })).output, /Couldn't find/);
+});
+
+test('local providers get no Authorization header, and an unreachable server says so', async () => {
+  let headers: Record<string, string> = {};
+  const ok = (async (_url: string, init: RequestInit) => {
+    headers = init.headers as Record<string, string>;
+    return new Response(JSON.stringify({ data: [{ id: 'llama3.2' }, { id: 'qwen2.5' }] }));
+  }) as typeof fetch;
+  const local = createOpenAIClient({ ...cfg, apiKey: '', baseUrl: 'http://localhost:11434/v1' }, ok);
+  assert.deepEqual(await local.listModels(), ['llama3.2', 'qwen2.5']);
+  assert.equal(headers.Authorization, undefined);
+
+  const down = (async () => {
+    throw new TypeError('fetch failed');
+  }) as typeof fetch;
+  await assert.rejects(createOpenAIClient(cfg, down).chat([], 5), /Can't reach the AI at https:\/\/api.openai.com/);
+});
+
+test('personality presets and custom instructions shape the prompt', () => {
+  assert.match(buildSystemPrompt({ personality: 'calm' }), /calm and grounding/);
+  assert.doesNotMatch(buildSystemPrompt({ personality: 'warm' }), /Personality right now/);
+  assert.match(buildSystemPrompt({ customInstructions: 'Call me Captain.' }), /Follow them:\nCall me Captain\./);
+});
+
+const env = (over: Partial<EnvSettings> = {}): EnvSettings => ({
+  openaiApiKey: '',
+  openaiBaseUrl: '',
+  provider: '',
+  chatModel: '',
+  transcribeModel: 'whisper-1',
+  ttsModel: 'tts-1',
+  ttsVoice: 'nova',
+  language: '',
+  public: false,
+  ...over,
+});
+
+test('provider is guessed from the environment', () => {
+  assert.equal(guessProvider(env()), 'openai');
+  assert.equal(guessProvider(env({ openaiBaseUrl: 'http://localhost:11434/v1' })), 'ollama');
+  assert.equal(guessProvider(env({ openaiBaseUrl: 'http://localhost:1234/v1' })), 'custom');
+  assert.equal(guessProvider(env({ provider: 'ollama' })), 'ollama');
+});
+
+test('settings explain what is missing, and Ollama needs no key', () => {
+  const store = new SettingsStore(env());
+  assert.equal(store.capabilities().chat, false);
+  assert.match(store.capabilities().missing!, /OpenAI API key/);
+
+  store.update({ provider: 'ollama' });
+  assert.equal(store.current().baseUrl, 'http://localhost:11434/v1');
+  assert.equal(store.current().chatModel, 'llama3.2');
+  assert.deepEqual(store.capabilities(), { chat: true, inBrowser: false, audio: false, missing: null });
+
+  store.update({ provider: 'openai', apiKey: 'sk-new' });
+  assert.equal(store.current().chatModel, 'gpt-4o-mini', 'switching provider resets the model');
+  assert.deepEqual(store.capabilities(), { chat: true, inBrowser: false, audio: true, missing: null });
+  assert.equal(store.publicView().hasKey, true);
+  assert.equal(JSON.stringify(store.publicView()).includes('sk-new'), false, 'the key is never shown');
+});
+
+test('settings validate input and persist across restarts', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'novaa-')), 'settings.json');
+  const store = new SettingsStore(env({ openaiApiKey: 'sk-env' }), file);
+  assert.throws(() => store.update({ provider: 'skynet' }), /Provider must be one of/);
+  assert.throws(() => store.update({ baseUrl: 'not a url' }), /full URL/);
+  assert.throws(() => store.update({ baseUrl: 'file:///etc/passwd' }), /http/);
+  assert.throws(() => store.update({ ttsVoice: 'darth' }), /Unknown voice/);
+  store.update({ personality: 'playful', ttsVoice: 'coral', customInstructions: '  Be brief.  ' });
+
+  const reloaded = new SettingsStore(env({ openaiApiKey: 'sk-env' }), file);
+  assert.equal(reloaded.current().personality, 'playful');
+  assert.equal(reloaded.current().ttsVoice, 'coral');
+  assert.equal(reloaded.current().customInstructions, 'Be brief.');
+  assert.equal(reloaded.current().apiKey, 'sk-env');
+});
+
+test('the in-browser provider needs no key and only runs its own models', () => {
+  const store = new SettingsStore(env({ openaiApiKey: 'sk-env' }));
+  store.update({ provider: 'browser' });
+  assert.equal(store.current().chatModel, 'Llama-3.2-3B-Instruct-q4f16_1-MLC');
+  assert.deepEqual(store.capabilities(), { chat: true, inBrowser: true, audio: false, missing: null });
+  assert.throws(() => store.update({ chatModel: 'gpt-4o' }), /In-browser model must be one of/);
+  store.update({ chatModel: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC' });
+  assert.equal(store.current().chatModel, 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC');
+
+  // From server/.env: an unknown model falls back to the default
+  const fromEnv = new SettingsStore(env({ provider: 'browser', chatModel: 'llama3.2' }));
+  assert.equal(fromEnv.current().chatModel, 'Llama-3.2-3B-Instruct-q4f16_1-MLC');
+});
+
+test('public mode locks settings', () => {
+  const store = new SettingsStore(env({ public: true }));
+  assert.equal(store.publicView().editable, false);
+  assert.throws(() => store.update({ personality: 'calm' }), /locked/);
 });

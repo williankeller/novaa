@@ -15,6 +15,14 @@ Remember: you're not answering queries. You're hanging out with someone.`;
 
 export type ChatMode = 'voice' | 'text';
 
+/** Personality presets, picked in the Settings tab. "warm" is the base prompt as-is. */
+export const PERSONALITY_PROMPTS: Record<string, string> = {
+  warm: '',
+  calm: `Personality right now: calm and grounding. Speak slowly and gently, with a soothing, unhurried tone. Fewer jokes, more space. Good company for focus or winding down.`,
+  playful: `Personality right now: playful. More humor, wit and teasing (always kind), a bit of mischief, happy to riff on silly ideas. Still helpful when it counts.`,
+  concise: `Personality right now: concise. Get to the point fast, with no warm-up and no follow-up questions unless they're needed. Still friendly, just brief.`,
+};
+
 const STYLE: Record<ChatMode, string> = {
   voice: `How you talk right now: out loud. Your words are turned into speech.
 Match the length to the moment. Small talk and quick answers: one to three sentences. If they ask for a story, an explanation or steps, take the room you need, but keep it sounding spoken.
@@ -70,11 +78,29 @@ export interface PromptOptions {
   memories?: string[];
   /** Whether tools are available to the model. */
   tools?: boolean;
+  /** One of PERSONALITY_PROMPTS' keys. */
+  personality?: string;
+  /** The person's own extra instructions from Settings. */
+  customInstructions?: string;
   now?: Date;
 }
 
-export function buildSystemPrompt({ timezone, mode = 'voice', memories = [], tools = false, now }: PromptOptions = {}) {
-  let prompt = `${NOVA_BASE_PROMPT}\n\n${STYLE[mode]}`;
+export function buildSystemPrompt({
+  timezone,
+  mode = 'voice',
+  memories = [],
+  tools = false,
+  personality = 'warm',
+  customInstructions = '',
+  now,
+}: PromptOptions = {}) {
+  let prompt = NOVA_BASE_PROMPT;
+  const preset = PERSONALITY_PROMPTS[personality];
+  if (preset) prompt += `\n\n${preset}`;
+  prompt += `\n\n${STYLE[mode]}`;
+  if (customInstructions.trim()) {
+    prompt += `\n\nThe person set these instructions for you. Follow them:\n${customInstructions.trim()}`;
+  }
   if (tools) prompt += `\n${TOOLS_GUIDE}`;
   if (memories.length) {
     const list = memories.map((m) => `- ${m}`).join('\n');

@@ -14,15 +14,20 @@ export interface TextChat {
 }
 
 /** Typed conversation: the reply streams into the log as it's written. */
-export function useTextChat(log: ConversationLog, onAction: (action: ClientAction) => void): TextChat {
+export function useTextChat(
+  log: ConversationLog,
+  onAction: (action: ClientAction) => void,
+  /** The model runs in this browser. */
+  inBrowser: boolean,
+): TextChat {
   const [phase, setPhase] = useState<TextChatPhase>('idle');
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   // Latest log/onAction without re-creating send() on every render
-  const deps = useRef({ log, onAction });
+  const deps = useRef({ log, onAction, inBrowser });
   useEffect(() => {
-    deps.current = { log, onAction };
+    deps.current = { log, onAction, inBrowser };
   });
 
   const cancel = useCallback(() => {
@@ -45,7 +50,7 @@ export function useTextChat(log: ConversationLog, onAction: (action: ClientActio
     let replyId: string | null = null;
     let reply = '';
     try {
-      for await (const line of streamChat(message, 'text', abort.signal)) {
+      for await (const line of streamChat(message, 'text', abort.signal, deps.current.inBrowser)) {
         if (line.action) deps.current.onAction(line.action);
         if (line.delta) {
           reply += line.delta;

@@ -4,13 +4,18 @@ import { useVoicePipeline } from './hooks/useVoicePipeline';
 import { useConversationLog } from './hooks/useConversationLog';
 import { useTextChat } from './hooks/useTextChat';
 import { useTimers } from './hooks/useTimers';
+import { useServerStatus } from './hooks/useServerStatus';
+import { usePreferences } from './hooks/usePreferences';
+import { useBrowserModelSync, useLocalModel } from './hooks/useLocalModel';
+import { download, modelSize, UNSUPPORTED } from './lib/localModel';
+import { resolveEngine } from './lib/preferences';
 import type { ClientAction } from './lib/chat';
 import { formatDuration } from './lib/conversationLog';
 import { resetSession } from './lib/session';
 import { DEBUG } from './lib/debug';
 import NovaOrb from './components/NovaOrb';
 import Controls from './components/Controls';
-import ChatPanel from './components/ChatPanel';
+import ChatPanel, { type PanelTab } from './components/ChatPanel';
 import Notices from './components/Notices';
 import './App.css';
 
@@ -20,18 +25,6 @@ const ANNOUNCEMENTS = {
   thinking: 'Thinking',
   speaking: 'Novaa is speaking',
 } as const;
-
-/** Tells first-time users what's missing before they tap and nothing happens. */
-function useSetupHint(): string | null {
-  const [hint, setHint] = useState<string | null>(null);
-  useEffect(() => {
-    fetch('/api/health')
-      .then((r) => r.json())
-      .then((h) => !h.openai && setHint('Add your OpenAI key to server/.env and restart the server to talk to Novaa.'))
-      .catch(() => setHint("Can't reach the Novaa server. Start it with npm run dev."));
-  }, []);
-  return hint;
-}
 
 /** A note that shows for a few seconds, like "Remembered: likes tea". */
 function useToast(): [string | null, (text: string) => void] {
@@ -46,6 +39,13 @@ function useToast(): [string | null, (text: string) => void] {
   return [toast, show];
 }
 
+interface Hint {
+  text: string;
+  action?: { label: string; run: () => void };
+  /** 0 to 1, for a progress bar. */
+  progress?: number;
+}
+
 /** Typing in a field shouldn't trigger shortcuts. */
 const isTyping = (el: Element | null) =>
   el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement)?.isContentEditable;
@@ -57,7 +57,45 @@ export default function App() {
   const [toast, showToast] = useToast();
   const [memoryVersion, setMemoryVersion] = useState(0);
   const [chatOpen, setChatOpen] = useState(false);
-  const setupHint = useSetupHint();
+  const [panelTab, setPanelTab] = useState<PanelTab>('chat');
+  const [status, refreshStatus] = useServerStatus();
+  const [prefs, setPrefs] = usePreferences();
+
+  const openPanel = (tab: PanelTab) => {
+    setPanelTab(tab);
+    setChatOpen(true);
+  };
+
+  const local = useLocalModel();
+  const inBrowser = status.browserModel !== null;
+  useBrowserModelSync(status.browserModel);
+
+  // Tells first-time users what's missing before they tap and nothing happens
+  const setupHint = ((): Hint | null => {
+    if (status.reachable === false) return { text: "Can't reach the Novaa server. Start it with npm run dev." };
+    if (!status.reachable) return null;
+    const openSettings = { label: 'Open settings', run: () => openPanel('settings') };
+    if (!status.chat) return { text: status.missing ?? 'Novaa is not connected to an AI yet.', action: openSettings };
+    if (!inBrowser) return null;
+    switch (local.status) {
+      case 'unsupported':
+        return { text: UNSUPPORTED, action: openSettings };
+      case 'not-downloaded':
+        return {
+          text: `Novaa can run right in your browser, free and private. Download its AI once (${modelSize(local.model ?? '')}) to start.`,
+          action: { label: 'Download', run: () => void download() },
+        };
+      case 'loading':
+        return { text: `Getting Novaa's AI ready… ${Math.round(local.progress * 100)}%`, progress: local.progress };
+      case 'error':
+        return {
+          text: local.error ?? "Novaa's AI couldn't load.",
+          action: { label: 'Retry', run: () => void download() },
+        };
+      default:
+        return null;
+    }
+  })();
 
   const { add: addTimer } = timers;
   const { add: addToLog } = log;
@@ -77,8 +115,18 @@ export default function App() {
     [addTimer, addToLog, showToast],
   );
 
-  const pipeline = useVoicePipeline({ log, onAction });
-  const chat = useTextChat(log, onAction);
+  const pipeline = useVoicePipeline({
+    log,
+    onAction,
+    engines: {
+      listen: resolveEngine(prefs.listenWith, status.audio),
+      speak: resolveEngine(prefs.speakWith, status.audio),
+    },
+    browserVoice: prefs.browserVoice,
+    interrupt: prefs.interrupt,
+    inBrowser,
+  });
+  const chat = useTextChat(log, onAction, inBrowser);
 
   // Talking and typing don't overlap: starting one stops the other.
   const startVoice = () => {
@@ -100,22 +148,75 @@ export default function App() {
     resetSession();
   };
 
-  // Keyboard: "/" opens the chat, Escape closes it or stops the conversation.
-  const { isActive: voiceActive, cancel: stopVoice } = pipeline;
+  // Keyboard: "/" opens the chat, Escape closes it or stops the conversation,
+  // Space tapped = tap the orb, Space held = push-to-talk.
+  const { isActive: voiceActive, cancel: stopVoice, pushToTalkStart, pushToTalkEnd } = pipeline;
+  const keyboard = useRef({ startVoice, stopVoice, voiceActive, cancelChat: chat.cancel });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
+    keyboard.current = { startVoice, stopVoice, voiceActive, cancelChat: chat.cancel };
+  });
+  useEffect(() => {
+    let spaceDown: number | null = null;
+    let holdTimer: ReturnType<typeof setTimeout> | undefined;
+    let holding = false;
+    // Space belongs to Novaa on the page and the orb; on any other control it does its usual job
+    const spaceIsOurs = () => {
+      const el = document.activeElement;
+      return !el || el === document.body || el.classList.contains('orb-button');
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === '/' && !isTyping(document.activeElement) && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
-        setChatOpen(true);
+        openPanel('chat');
       } else if (e.key === 'Escape') {
         const inPanel = document.activeElement?.closest('.chat-panel');
-        if (chatOpen && (inPanel || !voiceActive)) setChatOpen(false);
-        else if (voiceActive) stopVoice();
+        if (chatOpen && (inPanel || !keyboard.current.voiceActive)) setChatOpen(false);
+        else if (keyboard.current.voiceActive) keyboard.current.stopVoice();
+      } else if (e.code === 'Space' && spaceIsOurs()) {
+        e.preventDefault();
+        if (e.repeat || spaceDown !== null) return;
+        spaceDown = performance.now();
+        holdTimer = setTimeout(() => {
+          holding = true;
+          keyboard.current.cancelChat();
+          pushToTalkStart();
+        }, 250);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [chatOpen, voiceActive, stopVoice]);
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || spaceDown === null) return;
+      e.preventDefault();
+      clearTimeout(holdTimer);
+      spaceDown = null;
+      if (holding) {
+        holding = false;
+        pushToTalkEnd();
+      } else if (keyboard.current.voiceActive) {
+        keyboard.current.stopVoice();
+      } else {
+        keyboard.current.startVoice();
+      }
+    };
+    // Switching windows mid-hold must not leave the mic open
+    const onBlur = () => {
+      clearTimeout(holdTimer);
+      spaceDown = null;
+      if (holding) {
+        holding = false;
+        pushToTalkEnd();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      clearTimeout(holdTimer);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [chatOpen, pushToTalkStart, pushToTalkEnd]);
 
   // Your own conversation drives the orb; when idle, external tools (POST /api/state) can.
   const orbState = pipeline.isActive ? pipeline.phase : chat.busy ? chat.phase : externalState;
@@ -123,7 +224,11 @@ export default function App() {
   const audio =
     pipeline.phase === 'speaking' ? pipeline.ttsAnalyser : pipeline.phase === 'listening' ? pipeline.micAnalyser : null;
 
-  const message = pipeline.error ?? (pipeline.isActive || chatOpen ? null : setupHint);
+  const message: Hint | null = pipeline.error
+    ? { text: pipeline.error }
+    : pipeline.isActive || chatOpen
+      ? null
+      : setupHint;
 
   return (
     <main className="app">
@@ -150,6 +255,12 @@ export default function App() {
           memoryVersion={memoryVersion}
           onClose={() => setChatOpen(false)}
           onNewChat={newChat}
+          tab={panelTab}
+          onTabChange={setPanelTab}
+          status={status}
+          onSettingsSaved={refreshStatus}
+          prefs={prefs}
+          setPrefs={setPrefs}
         />
       ) : (
         <button
@@ -157,7 +268,7 @@ export default function App() {
           className="chat-toggle"
           aria-label="Open chat (press /)"
           title="Chat (/)"
-          onClick={() => setChatOpen(true)}
+          onClick={() => openPanel('chat')}
         >
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path
@@ -172,7 +283,15 @@ export default function App() {
 
       {message && (
         <p className="status-message" role={pipeline.error ? 'alert' : 'status'}>
-          {message}
+          {message.text}
+          {message.progress !== undefined && (
+            <progress className="setup-progress" value={message.progress} max={1} aria-hidden="true" />
+          )}
+          {message.action && (
+            <button type="button" className="setup-hint-btn" onClick={message.action.run}>
+              {message.action.label}
+            </button>
+          )}
         </p>
       )}
 

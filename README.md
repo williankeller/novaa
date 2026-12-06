@@ -37,43 +37,52 @@ The orb has four states, and it morphs smoothly between them:
 ## What it can do
 
 - **Talk or type.** Tap the orb to talk, or press <kbd>/</kbd> to open the chat. Voice and text turns show up in the same conversation, so you can switch between them mid-conversation. Spoken replies stay short and natural, and typed replies can use lists and code blocks.
+- **Hold to talk, or just interrupt.** Hold <kbd>Space</kbd>, speak, and let go. Talking over Novaa while it speaks makes it stop and listen.
 - **Remember you.** Novaa keeps long-term memories ("Lives in Lisbon", "Has a cat called Miso") and uses them in later conversations, including how it greets you. The **Memory** tab lists everything it remembers so you can delete any of it, or you can just say "forget that".
 - **Check the weather** for any city through [Open-Meteo](https://open-meteo.com/) (free, no key).
 - **Set timers.** "Set a 10 minute timer for the pasta" shows a countdown and chimes when it's done.
+- **Make it yours.** The **Settings** tab switches between OpenAI, Ollama, other providers and an AI that runs right in your browser, picks the model and voice, and sets a personality (warm, calm, playful or concise) plus your own instructions. No `.env` editing needed.
 
-| Shortcut                                       | Does                                     |
-| ---------------------------------------------- | ---------------------------------------- |
-| <kbd>Enter</kbd> / <kbd>Space</kbd> on the orb | Start or stop talking                    |
-| <kbd>/</kbd>                                   | Open the chat                            |
-| <kbd>Esc</kbd>                                 | Close the chat, or stop the conversation |
+| Shortcut                                | Does                                               |
+| --------------------------------------- | -------------------------------------------------- |
+| <kbd>Space</kbd> (tap) or click the orb | Start or stop a conversation                       |
+| <kbd>Space</kbd> (hold)                 | Push to talk: speak while holding, release to send |
+| <kbd>/</kbd>                            | Open the chat                                      |
+| <kbd>Esc</kbd>                          | Close the chat, or stop the conversation           |
 
 ## Quick start
 
-You need **Node.js 22+** and an **[OpenAI API key](https://platform.openai.com/api-keys)**.
+You need **Node.js 22+**.
 
 ```bash
 git clone https://github.com/williankeller/novaa.git
 cd novaa
 npm run install:all
-
-cp server/.env.example server/.env   # then paste your OPENAI_API_KEY into it
 npm run dev
 ```
 
-Open **http://localhost:5173**, allow microphone access and tap the orb (or focus it and press Enter). Tap again to stop. Once Novaa finishes speaking, it listens again automatically, so you can just keep talking.
+Open **http://localhost:5173**, press <kbd>/</kbd> and open **Settings** to connect an AI:
+
+- **Free and private, with [Ollama](https://ollama.com):** install it, run `ollama pull llama3.2`, then pick **Ollama** in Settings. Everything runs on your computer, with no key and no account. Your browser handles speech (Chrome, Edge or Safari).
+- **Nothing to install, in your browser:** pick **In browser** in Settings and download the model once (Llama 3.2 3B, 2.3 GB, or Qwen 2.5 1.5B, 1 GB). It runs on your graphics card with [WebLLM](https://github.com/mlc-ai/web-llm), so it needs WebGPU (Chrome or Edge on a computer). Small models don't use tools (timers, weather, remembering). On a public site (`NOVA_PROVIDER=browser`), each visitor runs the AI on their own device and your server pays nothing for it.
+- **Best quality, with OpenAI:** paste an [OpenAI API key](https://platform.openai.com/api-keys). This adds Whisper speech recognition and Novaa's own voice.
+- **Anything else OpenAI-compatible** (LM Studio, OpenRouter, Groq, Azure…): pick **Other** and enter its address, key and model.
+
+Then tap the orb (or press <kbd>Space</kbd>) and talk. Once Novaa finishes speaking it listens again automatically, so you can just keep talking. Tap again to stop.
 
 Add `?debug=true` to the URL to see the transcript, the reply and what the pipeline is doing.
 
 ### Configuration
 
-Everything lives in `server/.env`, and [`.env.example`](server/.env.example) documents every option:
+The Settings tab covers the everyday options. For the rest, copy [`server/.env.example`](server/.env.example) to `server/.env`. It documents every option:
 
-- **Models and voice:** `NOVA_CHAT_MODEL`, `NOVA_TRANSCRIBE_MODEL`, `NOVA_TTS_MODEL`, `NOVA_TTS_VOICE`
+- **Starting setup:** `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `NOVA_PROVIDER`, `NOVA_CHAT_MODEL`, `NOVA_TTS_VOICE` set the defaults. Changes made in the Settings tab are saved to `server/data/settings.json` and take priority.
 - **Language:** auto-detected by default. Set `NOVA_LANGUAGE=pt` (or similar) to force one.
-- **Other providers:** `OPENAI_BASE_URL` points Novaa at any OpenAI-compatible API.
 - **Memory:** long-term memories are saved to `server/data/memories.json`, on your machine only. Turn them off with `NOVA_LONG_TERM_MEMORY=false`.
-- **Tools:** weather, timers and memory use the model's function calling. If your provider doesn't support it, set `NOVA_TOOLS=false`.
-- **Privacy:** the conversation itself stays in memory and is forgotten after 30 idle minutes. Weather lookups send only the city name to Open-Meteo. Transcripts are only logged when `NOVA_DEBUG=true`.
+- **Tools:** weather, timers and memory use the model's function calling. Models that don't support it are detected and simply chat without tools. `NOVA_TOOLS=false` turns tools off everywhere.
+- **Network:** Novaa only answers on `localhost` by default. Set `NOVA_HOST=0.0.0.0` to use it from your phone or another computer. Anyone on that network can then talk to it, use your API key, see its memories and change its settings. `NOVA_CORS_ORIGINS` lets other web pages call the API.
+- **Public site:** set `NOVA_PUBLIC=true` when strangers can reach it. Long-term memory is turned off (it would be shared by every visitor) and the settings are locked.
+- **Privacy:** the conversation itself stays in memory and is forgotten after 30 idle minutes. Weather lookups send only the city name to Open-Meteo. With browser speech, Chrome and Edge send your audio to their own speech service. Transcripts are only logged when `NOVA_DEBUG=true`.
 
 ## Drive the orb from anything
 
@@ -90,17 +99,18 @@ curl -X POST http://localhost:3001/api/state \
 ```
 client/   React 19 + Vite + TypeScript
   src/engine/      Canvas 2D renderer: states, easing, waves
-  src/hooks/       Voice pipeline, text chat, recorder with silence detection, timers, socket
+  src/hooks/       Voice pipeline (push-to-talk, interrupts), text chat, OpenAI and browser speech recognition, timers
   src/components/  Orb, chat panel (Chat + Memory tabs), notices
-  src/lib/         Streaming speech player, chat stream, API helpers
+  src/lib/         Speech players (OpenAI and browser voices), voice activity, chat stream, API helpers
 server/   Node + Express + Socket.io
-  src/app.ts       Routes: /api/transcribe, /api/chat (streamed, runs tools), /api/tts, /api/memories, /api/state
+  src/app.ts       Routes: /api/transcribe, /api/chat (streamed, runs tools), /api/tts, /api/memories, /api/settings, /api/state
+  src/settings.ts  Provider, model, voice and personality, editable from the Settings tab
   src/tools.ts     What Novaa can do: remember, forget, get_weather, set_timer
   src/memories.ts  Long-term memory, saved as JSON
   src/prompt.ts    Novaa's personality
 ```
 
-Your API key stays on the server and the browser never sees it. Novaa's personality lives in [`server/src/prompt.ts`](server/src/prompt.ts). Tweak it and make it yours.
+Your API key stays on the server: the Settings tab can set it, but it is never sent back to the browser. Novaa's personality lives in [`server/src/prompt.ts`](server/src/prompt.ts). Tweak it and make it yours.
 
 ### Adding a tool
 

@@ -1,18 +1,24 @@
 import { useRef, useState, useCallback, useEffect, useLayoutEffect } from 'react';
-import { useWhisperRecorder } from './useWhisperRecorder';
+import { useWhisperRecorder, type Listener, type RecorderCallbacks } from './useWhisperRecorder';
+import { useSpeechRecognizer } from './useSpeechRecognizer';
 import type { AudioAnalyser } from '../lib/audio';
-import { friendlyError, postJson } from '../lib/api';
-import { streamChat, type ClientAction } from '../lib/chat';
-import { getSessionId, timezone } from '../lib/session';
+import { friendlyError } from '../lib/api';
+import { greet, streamChat, type ClientAction } from '../lib/chat';
 import { SpeechPlayer } from '../lib/speechPlayer';
+import { BrowserSpeaker, type Speaker } from '../lib/speaker';
+import { watchForSpeech } from '../lib/voiceActivity';
 import type { NovaStateName } from '../engine/states';
 import type { ConversationLog } from './useConversationLog';
 
 export type PipelinePhase = NovaStateName;
 
 export interface VoicePipeline {
+  /** Starts a hands-free conversation: Novaa greets you, then listens after every reply. */
   start: () => void;
   cancel: () => void;
+  /** Push-to-talk: listen while a key is held, answer when it's released. */
+  pushToTalkStart: () => void;
+  pushToTalkEnd: () => void;
   isActive: boolean;
   phase: PipelinePhase;
   transcript: string;
@@ -25,7 +31,9 @@ export interface VoicePipeline {
 /** One request/response cycle (greeting or reply). Aborting it stops its fetches and audio. */
 interface Turn {
   abort: AbortController;
-  player: SpeechPlayer | null;
+  player: Speaker | null;
+  /** Stops listening for the person talking over Novaa. */
+  stopWatching: (() => void) | null;
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -35,13 +43,21 @@ export interface VoicePipelineOptions {
   log: ConversationLog;
   /** Runs things tools ask for, like starting a timer. */
   onAction: (action: ClientAction) => void;
+  /** Who turns speech into text, and text into speech. */
+  engines: { listen: 'server' | 'browser'; speak: 'server' | 'browser' };
+  /** Browser voice name, when the browser speaks. */
+  browserVoice: string;
+  /** Let the person interrupt Novaa by talking over it. */
+  interrupt: boolean;
+  /** The model runs in this browser instead of on the server. */
+  inBrowser: boolean;
 }
 
-export function useVoicePipeline({ log, onAction }: VoicePipelineOptions): VoicePipeline {
-  // Latest log/onAction for the async conversation steps, without restarting them
-  const deps = useRef({ log, onAction });
+export function useVoicePipeline(options: VoicePipelineOptions): VoicePipeline {
+  // Latest options for the async conversation steps, without restarting them
+  const opts = useRef(options);
   useLayoutEffect(() => {
-    deps.current = { log, onAction };
+    opts.current = options;
   });
 
   const [phase, setPhase] = useState<PipelinePhase>('idle');
@@ -50,6 +66,9 @@ export function useVoicePipeline({ log, onAction }: VoicePipelineOptions): Voice
   const [ttsAnalyser, setTtsAnalyser] = useState<AudioAnalyser | null>(null);
 
   const activeRef = useRef(false);
+  /** Hands-free: keep listening after each reply. Off when the conversation is push-to-talk. */
+  const continuousRef = useRef(false);
+  const keyHeldRef = useRef(false);
   const turnRef = useRef<Turn | null>(null);
 
   const endTurn = useCallback(() => {
@@ -57,44 +76,63 @@ export function useVoicePipeline({ log, onAction }: VoicePipelineOptions): Voice
     if (!turn) return;
     turn.abort.abort();
     turn.player?.stop();
+    turn.stopWatching?.();
     turnRef.current = null;
     setTtsAnalyser(null);
   }, []);
 
   const newTurn = useCallback((): Turn => {
     endTurn();
-    const turn: Turn = { abort: new AbortController(), player: null };
+    const turn: Turn = { abort: new AbortController(), player: null, stopWatching: null };
     turnRef.current = turn;
     return turn;
   }, [endTurn]);
 
-  /** Plays whatever `produce` queues on the player, switching the orb to speaking on the first audio. */
-  const speak = useCallback(async (turn: Turn, produce: (player: SpeechPlayer) => Promise<void>) => {
-    const player = new SpeechPlayer(() => {
+  // Refs break the cycle between the listener (whose callbacks continue the
+  // conversation) and the conversation steps (which restart the listener).
+  const listenerRef = useRef<Listener | null>(null);
+  const respondRef = useRef<(text: string) => void>(() => {});
+  const interruptRef = useRef<() => void>(() => {});
+
+  /** Plays whatever `produce` queues on the speaker, switching the orb to speaking on the first audio. */
+  const speak = useCallback(async (turn: Turn, produce: (player: Speaker) => Promise<void>) => {
+    const onFirstAudio = () => {
       if (turn.abort.signal.aborted) return;
       setTtsAnalyser(player.analyser);
       setPhase('speaking');
-    });
+      if (opts.current.interrupt) {
+        watchForSpeech(() => interruptRef.current())
+          .then((stop) => {
+            if (turn.abort.signal.aborted || turnRef.current !== turn) stop();
+            else turn.stopWatching = stop;
+          })
+          .catch(() => {}); // no mic: you can still interrupt with the keyboard
+      }
+    };
+    const { engines, browserVoice } = opts.current;
+    const player: Speaker =
+      engines.speak === 'browser' ? new BrowserSpeaker(onFirstAudio, browserVoice) : new SpeechPlayer(onFirstAudio);
     turn.player = player;
     try {
       await Promise.all([produce(player).finally(() => player.end()), player.play()]);
     } finally {
       player.stop();
+      turn.stopWatching?.();
       setTtsAnalyser(null);
     }
   }, []);
 
-  // Refs break the cycle between the recorder (whose callbacks continue the
-  // conversation) and the conversation steps (which restart the recorder).
-  const recorderRef = useRef<ReturnType<typeof useWhisperRecorder> | null>(null);
-  const respondRef = useRef<(text: string) => void>(() => {});
+  const finishConversation = useCallback(() => {
+    activeRef.current = false;
+    setPhase('idle');
+  }, []);
 
   const stopWithError = useCallback(
     (err: unknown) => {
       if (!activeRef.current) return;
       activeRef.current = false;
       endTurn();
-      recorderRef.current?.cancel();
+      listenerRef.current?.cancel();
       setError(friendlyError(err));
       setPhase('idle');
     },
@@ -104,28 +142,37 @@ export function useVoicePipeline({ log, onAction }: VoicePipelineOptions): Voice
   const listen = useCallback(async () => {
     if (!activeRef.current) return;
     try {
-      await recorderRef.current?.start();
+      await listenerRef.current?.start({ handsFree: true });
       if (activeRef.current) setPhase('listening');
     } catch (err) {
       stopWithError(err);
     }
   }, [stopWithError]);
 
-  const recorder = useWhisperRecorder({
+  /** After a reply (or nothing heard): keep listening if hands-free, otherwise go quiet. */
+  const carryOn = useCallback(() => {
+    if (continuousRef.current) return listen();
+    finishConversation();
+  }, [listen, finishConversation]);
+
+  const callbacks: RecorderCallbacks = {
     onRecorded: () => {
       if (activeRef.current) setPhase('thinking');
     },
     onTranscript: (text) => {
       if (!activeRef.current) return;
       if (text) {
-        deps.current.log.add('user', text, 'voice');
+        opts.current.log.add('user', text, 'voice');
         respondRef.current(text);
-      } else void listen(); // nothing intelligible: just keep listening
+      } else void carryOn(); // nothing intelligible
     },
     onError: stopWithError,
-  });
+  };
+  const whisper = useWhisperRecorder(callbacks);
+  const browser = useSpeechRecognizer(callbacks);
+  const listener = options.engines.listen === 'browser' ? browser : whisper;
   useLayoutEffect(() => {
-    recorderRef.current = recorder;
+    listenerRef.current = listener;
   });
 
   const respond = useCallback(
@@ -136,33 +183,43 @@ export function useVoicePipeline({ log, onAction }: VoicePipelineOptions): Voice
       speak(turn, async (player) => {
         let full = '';
         let replyId: string | null = null;
-        for await (const line of streamChat(text, 'voice', turn.abort.signal)) {
-          if (line.action) deps.current.onAction(line.action);
+        for await (const line of streamChat(text, 'voice', turn.abort.signal, opts.current.inBrowser)) {
+          if (line.action) opts.current.onAction(line.action);
           if (line.sentence) {
             full = full ? `${full} ${line.sentence}` : line.sentence;
             setReply(full);
-            if (replyId) deps.current.log.update(replyId, full);
-            else replyId = deps.current.log.add('assistant', full, 'voice');
+            if (replyId) opts.current.log.update(replyId, full);
+            else replyId = opts.current.log.add('assistant', full, 'voice');
             player.say(line.sentence);
           }
         }
       })
         .then(() => pause(300))
         .then(() => {
-          if (!turn.abort.signal.aborted) return listen();
+          if (!turn.abort.signal.aborted) return carryOn();
         })
         .catch((err) => {
           if (!turn.abort.signal.aborted) stopWithError(err);
         });
     },
-    [newTurn, speak, listen, stopWithError],
+    [newTurn, speak, carryOn, stopWithError],
   );
   useLayoutEffect(() => {
     respondRef.current = respond;
   }, [respond]);
 
+  // The person talked over Novaa: stop speaking and listen to them.
+  useLayoutEffect(() => {
+    interruptRef.current = () => {
+      if (!activeRef.current || keyHeldRef.current) return;
+      endTurn();
+      void listen();
+    };
+  });
+
   const start = useCallback(async () => {
     activeRef.current = true;
+    continuousRef.current = true;
     setError(null);
     setReply('');
     setPhase('thinking');
@@ -170,15 +227,10 @@ export function useVoicePipeline({ log, onAction }: VoicePipelineOptions): Voice
     try {
       // Novaa speaks first
       await speak(turn, async (player) => {
-        const res = await postJson(
-          '/api/greet',
-          { sessionId: getSessionId(), timezone: timezone() },
-          turn.abort.signal,
-        );
-        const { greeting } = await res.json();
+        const greeting = await greet(turn.abort.signal, opts.current.inBrowser);
         if (greeting) {
           setReply(greeting);
-          deps.current.log.add('assistant', greeting, 'voice');
+          opts.current.log.add('assistant', greeting, 'voice');
           player.say(greeting);
         }
       });
@@ -189,12 +241,45 @@ export function useVoicePipeline({ log, onAction }: VoicePipelineOptions): Voice
     }
   }, [newTurn, speak, listen, stopWithError]);
 
+  const pushToTalkStart = useCallback(async () => {
+    keyHeldRef.current = true;
+    if (!activeRef.current) {
+      // A one-off question: answer it, then go quiet
+      activeRef.current = true;
+      continuousRef.current = false;
+      setError(null);
+      setReply('');
+    }
+    endTurn();
+    whisper.cancel();
+    browser.cancel();
+    try {
+      await listenerRef.current?.start({ handsFree: false });
+      if (!activeRef.current) return;
+      setPhase('listening');
+      // Released before the mic was ready: take whatever was said
+      if (!keyHeldRef.current) listenerRef.current?.finish();
+    } catch (err) {
+      stopWithError(err);
+    }
+  }, [endTurn, whisper, browser, stopWithError]);
+
+  const pushToTalkEnd = useCallback(() => {
+    if (!keyHeldRef.current) return;
+    keyHeldRef.current = false;
+    listenerRef.current?.finish();
+  }, []);
+
+  const { cancel: cancelWhisper } = whisper;
+  const { cancel: cancelBrowser } = browser;
   const cancel = useCallback(() => {
     activeRef.current = false;
+    keyHeldRef.current = false;
     endTurn();
-    recorderRef.current?.cancel();
+    cancelWhisper();
+    cancelBrowser();
     setPhase('idle');
-  }, [endTurn]);
+  }, [endTurn, cancelWhisper, cancelBrowser]);
 
   // Release the mic and audio if the component goes away mid-conversation
   useEffect(() => cancel, [cancel]);
@@ -202,12 +287,14 @@ export function useVoicePipeline({ log, onAction }: VoicePipelineOptions): Voice
   return {
     start,
     cancel,
+    pushToTalkStart,
+    pushToTalkEnd,
     isActive: phase !== 'idle',
     phase,
-    transcript: recorder.transcript,
+    transcript: listener.transcript,
     reply,
     error,
     ttsAnalyser,
-    micAnalyser: recorder.analyser,
+    micAnalyser: listener.analyser,
   };
 }

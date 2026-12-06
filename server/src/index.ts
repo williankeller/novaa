@@ -5,6 +5,7 @@ import { ConversationStore } from './memory.js';
 import { createOpenAIClient } from './openai.js';
 import { createMemoryBank } from './memories.js';
 import { createToolbox, memoryTools, timerTool, weatherTool } from './tools.js';
+import { SettingsStore } from './settings.js';
 
 const logger = createLogger(config.debug);
 
@@ -17,26 +18,52 @@ setInterval(() => {
   if (forgotten) logger.debug(`forgot ${forgotten} idle conversation(s)`);
 }, 60_000).unref();
 
-const memories = config.longTermMemory ? createMemoryBank({ file: config.memoryFile }) : undefined;
+const settings = new SettingsStore(config, config.settingsFile);
+
+// On a public site, long-term memory would be shared by every visitor: keep it off.
+const memories = config.longTermMemory && !config.public ? createMemoryBank({ file: config.memoryFile }) : undefined;
 const toolbox = createToolbox(
   config.tools ? [...(memories ? memoryTools(memories) : []), weatherTool(), timerTool] : [],
 );
 
-const { server } = createApp({ config, openai: createOpenAIClient(config), logger, store, memories, toolbox });
+const LOOPBACK = ['127.0.0.1', 'localhost', '::1'];
+const localOnly = LOOPBACK.includes(config.host);
 
+const { server } = createApp({
+  settings,
+  openai: createOpenAIClient(() => settings.current()),
+  logger,
+  store,
+  memories,
+  toolbox,
+  corsOrigins: config.corsOrigins,
+  // A public site sits behind its own domain; a local one only answers to localhost
+  allowedHosts: localOnly && !config.public ? LOOPBACK : undefined,
+});
+
+const s = settings.current();
+const caps = settings.capabilities();
 logger.info(
-  config.openaiApiKey
-    ? `OpenAI key loaded (chat: ${config.chatModel}, stt: ${config.transcribeModel}, tts: ${config.ttsModel})`
-    : 'No OpenAI key — copy server/.env.example to server/.env and set OPENAI_API_KEY',
+  caps.chat
+    ? `AI: ${s.provider} (${s.chatModel})${caps.audio ? '' : ' · speech runs in the browser'}`
+    : `Not connected to an AI yet: ${caps.missing}`,
 );
 
 logger.info(
   [
     memories ? `long-term memory on (${memories.list().length} saved)` : 'long-term memory off',
+    config.public ? 'public mode (settings locked)' : '',
     config.tools ? `tools: ${toolbox.definitions.map((t) => t.name).join(', ')}` : 'tools off',
-  ].join(' · '),
+  ]
+    .filter(Boolean)
+    .join(' · '),
 );
 
-server.listen(config.port, '0.0.0.0', () => {
+server.listen(config.port, config.host, () => {
   logger.info(`Server running on http://localhost:${config.port}`);
+  if (!localOnly && !config.public) {
+    logger.info(
+      `Listening on ${config.host}: anyone who can reach this server can talk to Novaa, use your API key, read its memories and change its settings.`,
+    );
+  }
 });

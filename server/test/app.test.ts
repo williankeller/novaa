@@ -8,6 +8,7 @@ import { ConversationStore } from '../src/memory.js';
 import { OpenAIError, type ChatMessage, type OpenAIClient, type StreamEvent } from '../src/openai.js';
 import { createMemoryBank, type MemoryBank } from '../src/memories.js';
 import { createToolbox, memoryTools, type Toolbox } from '../src/tools.js';
+import { SettingsStore } from '../src/settings.js';
 
 interface Fake extends OpenAIClient {
   lastMessages: ChatMessage[];
@@ -30,15 +31,42 @@ function fakeOpenAI(reply = 'Hey there, good to see you. What are you working on
     async speech() {
       return new Uint8Array([1, 2, 3]).buffer;
     },
+    async listModels() {
+      return ['gpt-4o-mini'];
+    },
   };
   return fake;
 }
 
-async function start(opts: { key?: string; openai?: OpenAIClient; memories?: MemoryBank; toolbox?: Toolbox } = {}) {
+interface StartOptions {
+  key?: string;
+  openai?: OpenAIClient;
+  memories?: MemoryBank;
+  toolbox?: Toolbox;
+  settings?: SettingsStore;
+  allowedHosts?: string[];
+}
+
+const testSettings = (key = 'sk-test', isPublic = false) =>
+  new SettingsStore({
+    openaiApiKey: key,
+    openaiBaseUrl: '',
+    provider: '',
+    chatModel: '',
+    transcribeModel: 'whisper-1',
+    ttsModel: 'tts-1',
+    ttsVoice: 'nova',
+    language: '',
+    public: isPublic,
+  });
+
+async function start(opts: StartOptions = {}) {
   const store = new ConversationStore({ maxMessages: 20, ttlMs: 60_000 });
   const openai = opts.openai ?? fakeOpenAI();
+  const settings = opts.settings ?? testSettings(opts.key);
   const { server, io } = createApp({
-    config: { openaiApiKey: opts.key ?? 'sk-test' },
+    settings,
+    allowedHosts: opts.allowedHosts,
     openai,
     logger: silentLogger,
     store,
@@ -51,7 +79,7 @@ async function start(opts: { key?: string; openai?: OpenAIClient; memories?: Mem
     io.close();
     server.close();
   });
-  return { base, store, openai };
+  return { base, store, openai, settings };
 }
 
 const post = (url: string, body: unknown) =>
@@ -59,19 +87,18 @@ const post = (url: string, body: unknown) =>
 
 test('health reports whether a key is configured', async () => {
   const { base } = await start({ key: '' });
-  assert.deepEqual(await (await fetch(`${base}/api/health`)).json(), {
-    ok: true,
-    openai: false,
-    memory: false,
-    tools: [],
-  });
+  const health = await (await fetch(`${base}/api/health`)).json();
+  assert.equal(health.chat, false);
+  assert.equal(health.audio, false);
+  assert.match(health.missing, /OpenAI API key/);
+  assert.equal(health.memory, false);
 });
 
 test('OpenAI routes explain a missing key instead of failing silently', async () => {
   const { base } = await start({ key: '' });
   const res = await post(`${base}/api/chat`, { text: 'hi' });
   assert.equal(res.status, 503);
-  assert.match((await res.json()).error, /OPENAI_API_KEY/);
+  assert.match((await res.json()).error, /OpenAI API key/);
 });
 
 test('chat streams the reply sentence by sentence and remembers it', async () => {
@@ -240,6 +267,80 @@ test('memory API reports when long-term memory is off', async () => {
   assert.deepEqual(await (await fetch(`${base}/api/memories`)).json(), { enabled: false, memories: [] });
 });
 
+test('settings can be read and changed, but never reveal the key', async () => {
+  const { base, settings } = await start();
+  const view = await (await fetch(`${base}/api/settings`)).json();
+  assert.equal(view.settings.provider, 'openai');
+  assert.equal(view.settings.hasKey, true);
+  assert.ok(view.options.voices.includes('nova'));
+  assert.equal(JSON.stringify(view).includes('sk-test'), false);
+
+  const put = (body: unknown) =>
+    fetch(`${base}/api/settings`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const changed = await (await put({ provider: 'ollama', personality: 'calm' })).json();
+  assert.equal(changed.settings.provider, 'ollama');
+  assert.equal(changed.capabilities.audio, false);
+  assert.equal(settings.current().personality, 'calm');
+  assert.equal((await put({ baseUrl: 'nope' })).status, 400);
+
+  // With a local model there's no server speech: the browser takes over
+  assert.equal((await post(`${base}/api/tts`, { text: 'hi' })).status, 503);
+});
+
+test('settings are locked in public mode', async () => {
+  const { base } = await start({ settings: testSettings('sk-test', true) });
+  const res = await fetch(`${base}/api/settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ personality: 'calm' }),
+  });
+  assert.equal(res.status, 403);
+});
+
+test('a localhost-only server refuses other host names (DNS rebinding)', async () => {
+  const { base } = await start({ allowedHosts: ['127.0.0.1', 'localhost', '::1'] });
+  assert.equal((await fetch(`${base}/api/health`)).status, 200);
+  const port = new URL(base).port;
+  const { request } = await import('node:http');
+  const status = await new Promise<number>((resolve) => {
+    request({ port, path: '/api/health', headers: { Host: `evil.example:${port}` } }, (r) =>
+      resolve(r.statusCode!),
+    ).end();
+  });
+  assert.equal(status, 403);
+});
+
+test('no CORS headers unless origins are configured', async () => {
+  const { base } = await start();
+  const res = await fetch(`${base}/api/health`, { headers: { Origin: 'https://evil.example' } });
+  assert.equal(res.headers.get('access-control-allow-origin'), null);
+});
+
+test('a model that rejects tools is asked again without them', async () => {
+  const seen: boolean[] = [];
+  const client: OpenAIClient = {
+    ...fakeOpenAI(),
+    async *chatStream(_m, opts): AsyncGenerator<StreamEvent> {
+      seen.push(Boolean(opts.tools?.length));
+      if (opts.tools?.length)
+        throw new OpenAIError(400, JSON.stringify({ error: { message: 'llama2 does not support tools' } }));
+      yield { type: 'text', text: 'Hi there, friend.' };
+    },
+  };
+  const memories = createMemoryBank();
+  const { base } = await start({ openai: client, memories, toolbox: createToolbox(memoryTools(memories)) });
+  assert.deepEqual(await lines(await post(`${base}/api/chat`, { text: 'hi', mode: 'text' })), [
+    { delta: 'Hi there, friend.' },
+    { done: true },
+  ]);
+  await (await post(`${base}/api/chat`, { text: 'again', mode: 'text' })).text();
+  assert.deepEqual(seen, [true, false, false], 'remembers that the model has no tools');
+});
+
 test('chat validates input', async () => {
   const { base } = await start();
   assert.equal((await post(`${base}/api/chat`, {})).status, 400);
@@ -286,4 +387,48 @@ test('external state is broadcast to every tab, and new tabs pick it up', async 
   await tick();
   assert.deepEqual(c.states, ['speaking']);
   assert.equal((await post(`${base}/api/state`, { state: 'dancing' })).status, 400);
+});
+
+test('a model in the browser gets its messages from the server and saves its replies', async () => {
+  const settings = testSettings('');
+  settings.update({ provider: 'browser' });
+  const { base, store } = await start({ settings });
+
+  const health = await (await fetch(`${base}/api/health`)).json();
+  assert.equal(health.chat, true);
+  assert.equal(health.audio, false);
+  assert.equal(health.browserModel, 'Llama-3.2-3B-Instruct-q4f16_1-MLC');
+
+  // The server's own model routes are off
+  assert.equal((await post(`${base}/api/chat`, { text: 'hi' })).status, 409);
+  assert.equal((await post(`${base}/api/greet`, {})).status, 409);
+
+  const first = await (
+    await post(`${base}/api/browser-chat/messages`, { text: 'hi', mode: 'text', sessionId: 'b1' })
+  ).json();
+  assert.equal(first.messages[0].role, 'system');
+  assert.deepEqual(first.messages.at(-1), { role: 'user', content: 'hi' });
+  assert.equal(first.maxTokens, 1200);
+
+  const saved = await post(`${base}/api/browser-chat/reply`, { text: 'hi', reply: ' Hello! ', sessionId: 'b1' });
+  assert.equal(saved.status, 204);
+  assert.deepEqual(store.get('b1'), [
+    { role: 'user', content: 'hi' },
+    { role: 'assistant', content: 'Hello!' },
+  ]);
+
+  const greet = await (await post(`${base}/api/browser-chat/messages`, { greet: true, sessionId: 'b1' })).json();
+  assert.equal(greet.messages.length, 4, 'system, history, greeting request');
+  assert.equal(greet.maxTokens, 80);
+
+  assert.equal((await post(`${base}/api/browser-chat/messages`, { sessionId: 'b1' })).status, 400);
+  assert.deepEqual((await (await fetch(`${base}/api/models`)).json()).models, [
+    'Llama-3.2-3B-Instruct-q4f16_1-MLC',
+    'Qwen2.5-1.5B-Instruct-q4f16_1-MLC',
+  ]);
+});
+
+test('browser-chat routes are off when the server runs the model', async () => {
+  const { base } = await start();
+  assert.equal((await post(`${base}/api/browser-chat/messages`, { text: 'hi' })).status, 409);
 });

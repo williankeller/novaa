@@ -374,3 +374,272 @@
     backdrop-filter: none;
   }
 }
+
+/* Settings tab */
+.settings-tab {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.settings-section h3 {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-mid);
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text-mid);
+}
+
+.settings-field input,
+.settings-field select,
+.settings-field textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid rgba(20, 20, 50, 0.12);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.95);
+  color: var(--text-bright);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.settings-label {
+  font-size: 13px;
+  color: var(--text-mid);
+}
+
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(20, 20, 50, 0.06);
+  align-self: flex-start;
+}
+
+.segmented button {
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 12px;
+  background: transparent;
+  color: var(--text-mid);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.segmented button[aria-checked='true'] {
+  background: white;
+  color: var(--text-bright);
+  box-shadow: 0 1px 3px rgba(20, 20, 50, 0.1);
+}
+
+.settings-hint,
+.settings-note {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.settings-note {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(99, 102, 241, 0.08);
+  color: var(--text-mid);
+}
+
+.settings-hint a {
+  color: #4f46e5;
+}
+
+.settings-hint code,
+.settings-hint kbd {
+  font-size: 12px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(20, 20, 50, 0.06);
+}
+
+.settings-ok {
+  font-size: 13px;
+  color: #047857;
+}
+
+.settings-warn {
+  font-size: 13px;
+  color: #b45309;
+}
+
+.settings-save,
+.settings-secondary {
+  align-self: flex-start;
+  border: 0;
+  border-radius: 999px;
+  padding: 7px 16px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.settings-save {
+  background: #6366f1;
+  color: white;
+}
+
+.settings-save:disabled {
+  background: rgba(20, 20, 50, 0.1);
+  color: var(--text-dim);
+  cursor: default;
+}
+
+.settings-secondary {
+  background: rgba(20, 20, 50, 0.06);
+  color: var(--text-bright);
+}
+
+.settings-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.settings-check input {
+  margin-top: 3px;
+  accent-color: #6366f1;
+}
+
+.settings-check small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.personality-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.personality-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid rgba(20, 20, 50, 0.08);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.8);
+  color: var(--text-bright);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.personality-card strong {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.personality-card span {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.personality-card[aria-checked='true'] {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 1px #6366f1;
+}
+
+.setup-hint-btn {
+  pointer-events: auto;
+  margin-left: 8px;
+  border: 0;
+  border-radius: 999px;
+  padding: 4px 12px;
+  background: #6366f1;
+  color: white;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* In-browser model: download and loading progress */
+.local-model {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.local-progress,
+.setup-progress {
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(99, 102, 241, 0.15);
+  accent-color: #6366f1;
+}
+
+.local-progress::-webkit-progress-bar,
+.setup-progress::-webkit-progress-bar {
+  background: rgba(99, 102, 241, 0.15);
+}
+
+.local-progress::-webkit-progress-value,
+.setup-progress::-webkit-progress-value {
+  background: #6366f1;
+  transition: width 0.3s ease;
+}
+
+.local-progress::-moz-progress-bar,
+.setup-progress::-moz-progress-bar {
+  background: #6366f1;
+}
+
+.setup-progress {
+  display: block;
+  margin-top: 8px;
+}
+
+.personality-card small {
+  font-weight: 400;
+  opacity: 0.6;
+}

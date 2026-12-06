@@ -1,12 +1,14 @@
 import { createAnalyser, type AudioAnalyser } from './audio';
 import { errorFrom } from './api';
+import type { Speaker } from './speaker';
+import { speakable } from './speakable';
 
 /**
  * Speaks a reply sentence by sentence. Each sentence's audio is requested as
  * soon as it arrives (so later sentences load while earlier ones play), and
  * playback stays strictly in order through one shared analyser for the orb.
  */
-export class SpeechPlayer {
+export class SpeechPlayer implements Speaker {
   readonly analyser: AudioAnalyser;
   private ctx = new AudioContext();
   private node: AnalyserNode;
@@ -25,7 +27,9 @@ export class SpeechPlayer {
 
   /** Queues a sentence. Its audio starts loading right away. */
   say(text: string): void {
-    const audio = this.load(text);
+    const words = speakable(text);
+    if (!words) return;
+    const audio = this.load(words);
     audio.catch(() => {}); // surfaced by play(); avoid "unhandled rejection" noise if stopped first
     this.queue.push(audio);
     this.wake?.();

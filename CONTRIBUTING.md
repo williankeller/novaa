@@ -6,11 +6,10 @@ Thanks for wanting to help! Novaa is a small project, so the process is light.
 
 ```bash
 npm run install:all
-cp server/.env.example server/.env   # add your OPENAI_API_KEY
 npm run dev                          # client on :5173, server on :3001
 ```
 
-You only need an OpenAI key for the voice loop. To work on the orb itself (rendering, states, animation), you can run without one and switch states from the API:
+Connect an AI from the Settings tab (press `/`): Ollama is free and needs no key. You can also put an `OPENAI_API_KEY` in `server/.env` (copy `server/.env.example`). To work on the orb itself (rendering, states, animation), you can run without one and switch states from the API:
 
 ```bash
 curl -X POST localhost:3001/api/state -H "Content-Type: application/json" -d '{"state":"speaking"}'
@@ -21,7 +20,8 @@ Open `http://localhost:5173/?debug=true` to see what the pipeline is doing. Test
 ## Where things live
 
 - **How the orb looks**: `client/src/engine/states.ts` holds each state's colors, size and wave settings. `renderer.ts` draws them. Speeds are tuned per 60fps frame, and the engine scales them to the real refresh rate.
-- **The voice loop**: `client/src/hooks/useVoicePipeline.ts`, `useWhisperRecorder.ts` (silence detection) and `client/src/lib/speechPlayer.ts` (sentence-by-sentence playback).
+- **The voice loop**: `client/src/hooks/useVoicePipeline.ts` (hands-free, push-to-talk, interrupts). Speech-to-text: `useWhisperRecorder.ts` (OpenAI, with silence detection) or `useSpeechRecognizer.ts` (browser). Text-to-speech: `client/src/lib/speechPlayer.ts` (OpenAI) or `speaker.ts` (browser voices).
+- **Settings**: `server/src/settings.ts` (provider, model, voice, personality) and `client/src/components/SettingsTab.tsx`. Per-device choices live in `client/src/lib/preferences.ts`.
 - **Text chat and the panel**: `client/src/hooks/useTextChat.ts`, `client/src/components/ChatPanel.tsx`. Voice and text both write to one log (`useConversationLog.ts`).
 - **Tools and memory**: `server/src/tools.ts` (add new abilities here, and tests in `server/test/units.test.ts`) and `server/src/memories.ts`.
 - **Personality**: `server/src/prompt.ts`. **Routes**: `server/src/app.ts`. **OpenAI calls**: `server/src/openai.ts`.
