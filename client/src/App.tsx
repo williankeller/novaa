@@ -7,6 +7,7 @@ import { useTimers } from './hooks/useTimers';
 import { useServerStatus } from './hooks/useServerStatus';
 import { usePreferences } from './hooks/usePreferences';
 import { useBrowserModelSync, useLocalModel } from './hooks/useLocalModel';
+import { useDeviceSpeechSync } from './hooks/useDeviceSpeech';
 import { download, modelSize, UNSUPPORTED } from './lib/localModel';
 import { resolveEngine } from './lib/preferences';
 import type { ClientAction } from './lib/chat';
@@ -69,6 +70,9 @@ export default function App() {
   const local = useLocalModel();
   const inBrowser = status.browserModel !== null;
   useBrowserModelSync(status.browserModel);
+  const listenWith = resolveEngine(prefs.listenWith, status.audio);
+  const speakWith = resolveEngine(prefs.speakWith, status.audio);
+  useDeviceSpeechSync(listenWith === 'device' ? prefs.deviceListenModel : null, speakWith === 'device');
 
   // Tells first-time users what's missing before they tap and nothing happens
   const setupHint = ((): Hint | null => {
@@ -118,11 +122,9 @@ export default function App() {
   const pipeline = useVoicePipeline({
     log,
     onAction,
-    engines: {
-      listen: resolveEngine(prefs.listenWith, status.audio),
-      speak: resolveEngine(prefs.speakWith, status.audio),
-    },
+    engines: { listen: listenWith, speak: speakWith },
     browserVoice: prefs.browserVoice,
+    deviceVoice: prefs.deviceVoice,
     interrupt: prefs.interrupt,
     inBrowser,
   });

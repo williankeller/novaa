@@ -2,9 +2,19 @@ import { useEffect, useState } from 'react';
 import { useModels, useServerSettings, type Provider, type SettingsView } from '../hooks/useServerSettings';
 import type { ServerStatus } from '../hooks/useServerStatus';
 import { resolveEngine, type Engine, type Preferences } from '../lib/preferences';
-import { browserCanSpeak, browserVoices, BrowserSpeaker, type Speaker } from '../lib/speaker';
-import { SpeechPlayer } from '../lib/speechPlayer';
+import { browserCanSpeak, browserVoices, type Speaker } from '../lib/speaker';
 import { browserCanListen } from '../hooks/useSpeechRecognizer';
+import { createSpeaker } from '../hooks/useVoicePipeline';
+import { useDeviceSpeech } from '../hooks/useDeviceSpeech';
+import { deviceCanRunSpeech, DEVICE_UNSUPPORTED, downloadDeviceModel, removeDeviceModel } from '../lib/deviceSpeech';
+import {
+  DEVICE_VOICES,
+  deviceModelInfo,
+  LISTEN_MODELS,
+  SPEAK_MODEL,
+  type DeviceKind,
+  type ListenModel,
+} from '../lib/deviceModels';
 import { friendlyError } from '../lib/api';
 import { useLocalModel } from '../hooks/useLocalModel';
 import {
@@ -39,7 +49,12 @@ const PERSONALITY_LABELS: Record<string, [string, string]> = {
   concise: ['Concise', 'Straight to the point'],
 };
 
-const ENGINE_LABELS: Record<Engine, string> = { auto: 'Auto', server: 'OpenAI', browser: 'Browser' };
+const ENGINE_LABELS: Record<Engine, string> = {
+  auto: 'Auto',
+  server: 'OpenAI',
+  browser: 'Browser',
+  device: 'On device',
+};
 
 export default function SettingsTab({ status, onSaved, prefs, setPrefs }: SettingsTabProps) {
   const { view, error, saving, save } = useServerSettings(onSaved);
@@ -370,16 +385,23 @@ function VoiceSection({
   const [preview, setPreview] = useState<Speaker | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
-  const engineOptions: [Engine, string][] = (['auto', 'server', 'browser'] as Engine[]).map((e) => [
-    e,
-    ENGINE_LABELS[e],
-  ]);
+  // On-device speech only where it can run (or when it's already chosen)
+  const engineOptions = (current: Engine): [Engine, string][] =>
+    (['auto', 'server', 'browser', 'device'] as Engine[])
+      .filter((e) => e !== 'device' || deviceCanRunSpeech || current === 'device')
+      .map((e) => [e, ENGINE_LABELS[e]]);
 
   const playPreview = async () => {
     preview?.stop();
     setPreviewError(null);
-    const speaker: Speaker =
-      speakWith === 'browser' ? new BrowserSpeaker(() => {}, prefs.browserVoice) : new SpeechPlayer(() => {});
+    const speaker: Speaker = createSpeaker(
+      {
+        engines: { listen: listenWith, speak: speakWith },
+        browserVoice: prefs.browserVoice,
+        deviceVoice: prefs.deviceVoice,
+      },
+      () => {},
+    );
     setPreview(speaker);
     speaker.say("Hi, I'm Novaa. This is how I sound.");
     speaker.end();
@@ -402,27 +424,34 @@ function VoiceSection({
         <Segmented
           label="Speech recognition"
           value={prefs.listenWith}
-          options={engineOptions}
+          options={engineOptions(prefs.listenWith)}
           onChange={(listenWith) => setPrefs({ listenWith })}
         />
       </div>
-      <p className="settings-hint">
-        {listenWith === 'server'
-          ? 'OpenAI Whisper: accurate, any language.'
-          : browserCanListen
-            ? 'Your browser: free. Chrome and Edge send the audio to their own speech service.'
-            : "This browser can't recognize speech. Try Chrome, Edge or Safari, or add an OpenAI key."}
-        {prefs.listenWith === 'server' &&
-          !status.audio &&
-          ' OpenAI speech needs an OpenAI key, so the browser is used.'}
-      </p>
+      {listenWith === 'device' ? (
+        <DeviceListen
+          model={prefs.deviceListenModel}
+          onChange={(deviceListenModel) => setPrefs({ deviceListenModel })}
+        />
+      ) : (
+        <p className="settings-hint">
+          {listenWith === 'server'
+            ? 'OpenAI Whisper: accurate, any language.'
+            : browserCanListen
+              ? 'Your browser: free. Chrome and Edge send the audio to their own speech service.'
+              : "This browser can't recognize speech. Try Chrome, Edge or Safari, choose On device, or add an OpenAI key."}
+          {prefs.listenWith === 'server' &&
+            !status.audio &&
+            ' OpenAI speech needs an OpenAI key, so the browser is used.'}
+        </p>
+      )}
 
       <div className="settings-row">
         <span className="settings-label">Speaks with</span>
         <Segmented
           label="Speech voice"
           value={prefs.speakWith}
-          options={engineOptions}
+          options={engineOptions(prefs.speakWith)}
           onChange={(speakWith) => setPrefs({ speakWith })}
         />
       </div>
@@ -442,6 +471,8 @@ function VoiceSection({
             ))}
           </select>
         </label>
+      ) : speakWith === 'device' ? (
+        <DeviceSpeak voice={prefs.deviceVoice} onChange={(deviceVoice) => setPrefs({ deviceVoice })} />
       ) : (
         speakWith === 'browser' &&
         (browserCanSpeak ? (
@@ -476,6 +507,125 @@ function VoiceSection({
         Tip: hold <kbd>Space</kbd> to talk and let go to send. It works any time, even while Novaa is speaking.
       </p>
     </section>
+  );
+}
+
+/** Speech-to-text on this device: pick a model, download it once. */
+function DeviceListen({ model, onChange }: { model: ListenModel; onChange: (m: ListenModel) => void }) {
+  const { listen } = useDeviceSpeech();
+  return (
+    <div className="settings-form">
+      <p className="settings-hint">
+        Private: your voice never leaves this computer, and it works offline once downloaded.
+      </p>
+      <div className="personality-grid" role="radiogroup" aria-label="On-device speech recognition model">
+        {(Object.keys(LISTEN_MODELS) as ListenModel[]).map((id) => {
+          const info = LISTEN_MODELS[id];
+          return (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={model === id}
+              className="personality-card"
+              disabled={listen.status === 'loading'}
+              onClick={() => onChange(id)}
+            >
+              <strong>
+                {info.name} <small>{info.size}</small>
+              </strong>
+              <span>{info.blurb}</span>
+            </button>
+          );
+        })}
+      </div>
+      <DeviceDownload kind="listen" model={model} />
+    </div>
+  );
+}
+
+/** Novaa's voice made on this device by Kokoro. Optional, since it's a sizable download. */
+function DeviceSpeak({ voice, onChange }: { voice: string; onChange: (v: string) => void }) {
+  return (
+    <div className="settings-form">
+      <p className="settings-hint">
+        {SPEAK_MODEL.name}: {SPEAK_MODEL.blurb} Downloads once ({SPEAK_MODEL.size}), then works offline.
+      </p>
+      <label className="settings-field">
+        <span>Voice</span>
+        <select value={voice} onChange={(e) => onChange(e.target.value)}>
+          {DEVICE_VOICES.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <DeviceDownload kind="speak" model="kokoro" />
+    </div>
+  );
+}
+
+/** Download, progress and "remove" for an on-device speech model. */
+function DeviceDownload({ kind, model }: { kind: DeviceKind; model: string }) {
+  const states = useDeviceSpeech();
+  const [removing, setRemoving] = useState(false);
+  const info = deviceModelInfo(kind, model);
+  if (!info) return null;
+  if (!deviceCanRunSpeech) return <p className="settings-warn">{DEVICE_UNSUPPORTED}</p>;
+  // The app loads the chosen model; until it catches up, show it as checking
+  const state = states[kind].model === model ? states[kind] : { ...states[kind], status: 'checking' as const };
+
+  return (
+    <div className="local-model" role="status">
+      {state.status === 'checking' && <p className="settings-hint">Checking for {info.name}…</p>}
+      {state.status === 'not-downloaded' && (
+        <>
+          <p className="settings-hint">
+            {info.name} isn't downloaded yet ({info.size}).
+          </p>
+          <button type="button" className="settings-save" onClick={() => void downloadDeviceModel(kind)}>
+            Download {info.size}
+          </button>
+        </>
+      )}
+      {state.status === 'loading' && (
+        <>
+          <progress className="local-progress" value={state.progress} max={1} />
+          <p className="settings-hint">
+            Getting {info.name} ready… {Math.round(state.progress * 100)}%. You can keep using the page.
+          </p>
+        </>
+      )}
+      {state.status === 'error' && (
+        <>
+          <p className="settings-warn">{state.error}</p>
+          <button type="button" className="settings-save" onClick={() => void downloadDeviceModel(kind)}>
+            Retry
+          </button>
+        </>
+      )}
+      {state.status === 'ready' && (
+        <>
+          <p className="settings-ok">✓ Ready · {info.name} runs on this device</p>
+          <button
+            type="button"
+            className="settings-secondary"
+            disabled={removing}
+            onClick={async () => {
+              setRemoving(true);
+              try {
+                await removeDeviceModel(kind);
+              } finally {
+                setRemoving(false);
+              }
+            }}
+          >
+            {removing ? 'Removing…' : `Remove download (frees ${info.size})`}
+          </button>
+        </>
+      )}
+    </div>
   );
 }
 

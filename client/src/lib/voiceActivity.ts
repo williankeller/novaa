@@ -1,10 +1,10 @@
-import { rms } from './audio';
+import { watchSpeech } from './vad';
 
 export interface VoiceActivityOptions {
-  /** Loudness (0–1) that counts as someone talking. */
+  /** How sure the speech detector must be (0 to 1), a bit stricter than when listening. */
   threshold?: number;
-  /** How long it must last, so a cough or a clatter doesn't count. */
-  holdMs?: number;
+  /** How long the person must talk, so a cough or a clatter doesn't count. */
+  minSpeechMs?: number;
 }
 
 /**
@@ -14,46 +14,45 @@ export interface VoiceActivityOptions {
  */
 export async function watchForSpeech(
   onSpeech: () => void,
-  { threshold = 0.32, holdMs = 350 }: VoiceActivityOptions = {},
+  { threshold = 0.6, minSpeechMs = 300 }: VoiceActivityOptions = {},
 ): Promise<() => void> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   });
   const ctx = new AudioContext();
-  const node = ctx.createAnalyser();
-  node.fftSize = 256;
-  ctx.createMediaStreamSource(stream).connect(node);
-  const data = new Uint8Array(node.frequencyBinCount);
+  const source = ctx.createMediaStreamSource(stream);
 
-  let raf = 0;
-  let loudSince: number | null = null;
   let stopped = false;
-  const stop = () => {
-    if (stopped) return;
-    stopped = true;
-    cancelAnimationFrame(raf);
+  const release = () => {
     stream.getTracks().forEach((t) => t.stop());
     void ctx.close().catch(() => {});
   };
-
-  const check = (now: number) => {
+  let watcher: { stop: () => void } | null = null;
+  const stop = () => {
     if (stopped) return;
-    node.getByteFrequencyData(data);
-    if (rms(data) >= threshold) {
-      loudSince ??= now;
-      if (now - loudSince >= holdMs) {
-        stop();
-        onSpeech();
-        return;
-      }
-    } else {
-      loudSince = null;
-    }
-    raf = requestAnimationFrame(check);
+    stopped = true;
+    watcher?.stop();
+    release();
   };
-  // Skip the first moment, while echo cancellation settles
-  setTimeout(() => {
-    if (!stopped) raf = requestAnimationFrame(check);
-  }, 400);
+
+  try {
+    watcher = await watchSpeech(
+      ctx,
+      source,
+      {
+        onSpeechStart: () => {
+          if (stopped) return;
+          stop();
+          onSpeech();
+        },
+      },
+      { threshold, minSpeechMs },
+    );
+  } catch (err) {
+    release();
+    throw err;
+  }
+  // Stopped while the detector was loading
+  if (stopped) watcher.stop();
   return stop;
 }

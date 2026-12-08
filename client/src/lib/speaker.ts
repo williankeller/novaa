@@ -1,7 +1,7 @@
 import type { AudioAnalyser } from './audio';
 import { speakable } from './speakable';
 
-/** Speaks a reply sentence by sentence. Implemented by SpeechPlayer (OpenAI voices) and BrowserSpeaker. */
+/** Speaks a reply sentence by sentence. Implemented by SpeechPlayer (OpenAI or Kokoro voices) and BrowserSpeaker. */
 export interface Speaker {
   readonly analyser: AudioAnalyser;
   /** Queues a sentence. */
