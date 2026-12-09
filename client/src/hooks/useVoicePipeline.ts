@@ -1,14 +1,17 @@
 import { useRef, useState, useCallback, useEffect, useLayoutEffect } from 'react';
 import { useWhisperRecorder, type Listener, type RecorderCallbacks } from './useWhisperRecorder';
 import { useSpeechRecognizer } from './useSpeechRecognizer';
+import { useDeviceRecognizer } from './useDeviceRecognizer';
 import type { AudioAnalyser } from '../lib/audio';
 import { friendlyError } from '../lib/api';
 import { greet, streamChat, type ClientAction } from '../lib/chat';
-import { SpeechPlayer } from '../lib/speechPlayer';
+import { deviceVoice, SpeechPlayer } from '../lib/speechPlayer';
 import { BrowserSpeaker, type Speaker } from '../lib/speaker';
 import { watchForSpeech } from '../lib/voiceActivity';
+import { preloadSpeechDetector } from '../lib/vad';
 import type { NovaStateName } from '../engine/states';
 import type { ConversationLog } from './useConversationLog';
+import type { ResolvedEngine } from '../lib/preferences';
 
 export type PipelinePhase = NovaStateName;
 
@@ -44,9 +47,11 @@ export interface VoicePipelineOptions {
   /** Runs things tools ask for, like starting a timer. */
   onAction: (action: ClientAction) => void;
   /** Who turns speech into text, and text into speech. */
-  engines: { listen: 'server' | 'browser'; speak: 'server' | 'browser' };
+  engines: { listen: ResolvedEngine; speak: ResolvedEngine };
   /** Browser voice name, when the browser speaks. */
   browserVoice: string;
+  /** Kokoro voice, when this device speaks. */
+  deviceVoice: string;
   /** Let the person interrupt Novaa by talking over it. */
   interrupt: boolean;
   /** The model runs in this browser instead of on the server. */
@@ -109,9 +114,7 @@ export function useVoicePipeline(options: VoicePipelineOptions): VoicePipeline {
           .catch(() => {}); // no mic: you can still interrupt with the keyboard
       }
     };
-    const { engines, browserVoice } = opts.current;
-    const player: Speaker =
-      engines.speak === 'browser' ? new BrowserSpeaker(onFirstAudio, browserVoice) : new SpeechPlayer(onFirstAudio);
+    const player = createSpeaker(opts.current, onFirstAudio);
     turn.player = player;
     try {
       await Promise.all([produce(player).finally(() => player.end()), player.play()]);
@@ -170,7 +173,8 @@ export function useVoicePipeline(options: VoicePipelineOptions): VoicePipeline {
   };
   const whisper = useWhisperRecorder(callbacks);
   const browser = useSpeechRecognizer(callbacks);
-  const listener = options.engines.listen === 'browser' ? browser : whisper;
+  const device = useDeviceRecognizer(callbacks);
+  const listener = { server: whisper, browser, device }[options.engines.listen];
   useLayoutEffect(() => {
     listenerRef.current = listener;
   });
@@ -218,6 +222,8 @@ export function useVoicePipeline(options: VoicePipelineOptions): VoicePipeline {
   });
 
   const start = useCallback(async () => {
+    // Loads while Novaa greets, so listening starts right away
+    preloadSpeechDetector();
     activeRef.current = true;
     continuousRef.current = true;
     setError(null);
@@ -243,6 +249,7 @@ export function useVoicePipeline(options: VoicePipelineOptions): VoicePipeline {
 
   const pushToTalkStart = useCallback(async () => {
     keyHeldRef.current = true;
+    preloadSpeechDetector();
     if (!activeRef.current) {
       // A one-off question: answer it, then go quiet
       activeRef.current = true;
@@ -253,6 +260,7 @@ export function useVoicePipeline(options: VoicePipelineOptions): VoicePipeline {
     endTurn();
     whisper.cancel();
     browser.cancel();
+    device.cancel();
     try {
       await listenerRef.current?.start({ handsFree: false });
       if (!activeRef.current) return;
@@ -262,7 +270,7 @@ export function useVoicePipeline(options: VoicePipelineOptions): VoicePipeline {
     } catch (err) {
       stopWithError(err);
     }
-  }, [endTurn, whisper, browser, stopWithError]);
+  }, [endTurn, whisper, browser, device, stopWithError]);
 
   const pushToTalkEnd = useCallback(() => {
     if (!keyHeldRef.current) return;
@@ -272,14 +280,16 @@ export function useVoicePipeline(options: VoicePipelineOptions): VoicePipeline {
 
   const { cancel: cancelWhisper } = whisper;
   const { cancel: cancelBrowser } = browser;
+  const { cancel: cancelDevice } = device;
   const cancel = useCallback(() => {
     activeRef.current = false;
     keyHeldRef.current = false;
     endTurn();
     cancelWhisper();
     cancelBrowser();
+    cancelDevice();
     setPhase('idle');
-  }, [endTurn, cancelWhisper, cancelBrowser]);
+  }, [endTurn, cancelWhisper, cancelBrowser, cancelDevice]);
 
   // Release the mic and audio if the component goes away mid-conversation
   useEffect(() => cancel, [cancel]);
@@ -297,4 +307,23 @@ export function useVoicePipeline(options: VoicePipelineOptions): VoicePipeline {
     ttsAnalyser,
     micAnalyser: listener.analyser,
   };
+}
+
+/** The voice the person picked: OpenAI's, the browser's, or Kokoro on this device. */
+export function createSpeaker(
+  {
+    engines,
+    browserVoice,
+    deviceVoice: kokoroVoice,
+  }: Pick<VoicePipelineOptions, 'engines' | 'browserVoice' | 'deviceVoice'>,
+  onFirstAudio: () => void,
+): Speaker {
+  switch (engines.speak) {
+    case 'browser':
+      return new BrowserSpeaker(onFirstAudio, browserVoice);
+    case 'device':
+      return new SpeechPlayer(onFirstAudio, deviceVoice(kokoroVoice));
+    default:
+      return new SpeechPlayer(onFirstAudio);
+  }
 }

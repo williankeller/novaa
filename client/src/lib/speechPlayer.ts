@@ -2,9 +2,35 @@ import { createAnalyser, type AudioAnalyser } from './audio';
 import { errorFrom } from './api';
 import type { Speaker } from './speaker';
 import { speakable } from './speakable';
+import { synthesize } from './deviceSpeech';
+
+/** Makes one sentence of audio. */
+export type VoiceSource = (text: string, ctx: AudioContext, signal: AbortSignal) => Promise<AudioBuffer>;
+
+/** OpenAI's voices, through the server. */
+export const serverVoice: VoiceSource = async (text, ctx, signal) => {
+  const res = await fetch('/api/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+    signal,
+  });
+  if (!res.ok) throw await errorFrom(res);
+  return ctx.decodeAudioData(await res.arrayBuffer());
+};
+
+/** Kokoro, running on this device. */
+export const deviceVoice =
+  (voice: string): VoiceSource =>
+  async (text, ctx, signal) => {
+    const { samples, sampleRate } = await synthesize(text, voice, signal);
+    const buffer = ctx.createBuffer(1, Math.max(1, samples.length), sampleRate);
+    buffer.copyToChannel(new Float32Array(samples), 0);
+    return buffer;
+  };
 
 /**
- * Speaks a reply sentence by sentence. Each sentence's audio is requested as
+ * Speaks a reply sentence by sentence (OpenAI voices, or Kokoro on this device). Each sentence's audio is requested as
  * soon as it arrives (so later sentences load while earlier ones play), and
  * playback stays strictly in order through one shared analyser for the orb.
  */
@@ -18,7 +44,10 @@ export class SpeechPlayer implements Speaker {
   private source: AudioBufferSourceNode | null = null;
   private abort = new AbortController();
 
-  constructor(private readonly onFirstAudio: () => void) {
+  constructor(
+    private readonly onFirstAudio: () => void,
+    private readonly voice: VoiceSource = serverVoice,
+  ) {
     this.node = this.ctx.createAnalyser();
     this.node.fftSize = 256;
     this.node.connect(this.ctx.destination);
@@ -84,15 +113,8 @@ export class SpeechPlayer implements Speaker {
     return this.abort.signal.aborted;
   }
 
-  private async load(text: string): Promise<AudioBuffer> {
-    const res = await fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
-      signal: this.abort.signal,
-    });
-    if (!res.ok) throw await errorFrom(res);
-    return this.ctx.decodeAudioData(await res.arrayBuffer());
+  private load(text: string): Promise<AudioBuffer> {
+    return this.voice(text, this.ctx, this.abort.signal);
   }
 
   private async playBuffer(buffer: AudioBuffer): Promise<void> {

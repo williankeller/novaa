@@ -8,7 +8,11 @@
     "typecheck": "tsc -b && tsc -p test"
   },
   "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
     "@mlc-ai/web-llm": "^0.2.89",
+    "@ricky0123/vad-web": "^0.0.31",
+    "kokoro-js": "^1.2.1",
+    "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "socket.io-client": "^4.8.4"
