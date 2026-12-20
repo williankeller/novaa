@@ -28,9 +28,6 @@ function fakeOpenAI(reply = 'Hey there, good to see you. What are you working on
     async transcribe() {
       return 'hello nova';
     },
-    async speech() {
-      return new Uint8Array([1, 2, 3]).buffer;
-    },
     async listModels() {
       return ['gpt-4o-mini'];
     },
@@ -54,8 +51,6 @@ const testSettings = (key = 'sk-test', isPublic = false) =>
     provider: '',
     chatModel: '',
     transcribeModel: 'whisper-1',
-    ttsModel: 'tts-1',
-    ttsVoice: 'nova',
     language: '',
     public: isPublic,
   });
@@ -272,7 +267,7 @@ test('settings can be read and changed, but never reveal the key', async () => {
   const view = await (await fetch(`${base}/api/settings`)).json();
   assert.equal(view.settings.provider, 'openai');
   assert.equal(view.settings.hasKey, true);
-  assert.ok(view.options.voices.includes('nova'));
+  assert.equal('voices' in view.options, false, 'Novaa has no OpenAI voices any more');
   assert.equal(JSON.stringify(view).includes('sk-test'), false);
 
   const put = (body: unknown) =>
@@ -287,8 +282,8 @@ test('settings can be read and changed, but never reveal the key', async () => {
   assert.equal(settings.current().personality, 'calm');
   assert.equal((await put({ baseUrl: 'nope' })).status, 400);
 
-  // With a local model there's no server speech: the browser takes over
-  assert.equal((await post(`${base}/api/tts`, { text: 'hi' })).status, 503);
+  // With a local model there's no server speech recognition: the browser takes over
+  assert.equal((await post(`${base}/api/transcribe`, {})).status, 503);
 });
 
 test('settings are locked in public mode', async () => {
@@ -344,14 +339,11 @@ test('a model that rejects tools is asked again without them', async () => {
 test('chat validates input', async () => {
   const { base } = await start();
   assert.equal((await post(`${base}/api/chat`, {})).status, 400);
-  assert.equal((await post(`${base}/api/tts`, { text: '  ' })).status, 400);
 });
 
-test('tts returns audio', async () => {
+test('the server no longer makes speech (OpenAI retires its text-to-speech models)', async () => {
   const { base } = await start();
-  const res = await post(`${base}/api/tts`, { text: 'hi' });
-  assert.equal(res.headers.get('content-type'), 'audio/mpeg');
-  assert.deepEqual([...new Uint8Array(await res.arrayBuffer())], [1, 2, 3]);
+  assert.equal((await post(`${base}/api/tts`, { text: 'hi' })).status, 404);
 });
 
 function socket(base: string): Promise<{ s: Socket; states: string[] }> {

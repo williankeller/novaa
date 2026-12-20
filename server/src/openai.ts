@@ -49,7 +49,6 @@ export interface OpenAIClient {
   /** Yields text deltas as the model produces them, then any tool calls it wants made. */
   chatStream(messages: ChatMessage[], opts: ChatOptions): AsyncGenerator<StreamEvent>;
   transcribe(audio: Buffer, fileName: string): Promise<string>;
-  speech(text: string, signal?: AbortSignal): Promise<ArrayBuffer>;
   /** Model IDs the provider offers (for the Settings tab). */
   listModels(): Promise<string[]>;
 }
@@ -60,8 +59,6 @@ export interface ClientConfig {
   baseUrl: string;
   chatModel: string;
   transcribeModel: string;
-  ttsModel: string;
-  ttsVoice: string;
   language: string;
 }
 
@@ -189,15 +186,6 @@ export function createOpenAIClient(
       const res = await call('/audio/transcriptions', { method: 'POST', body: form });
       const data = await res.json();
       return data.text ?? '';
-    },
-
-    async speech(text, signal) {
-      const cfg = cfgOf();
-      const res = await call('/audio/speech', {
-        ...json({ model: cfg.ttsModel, voice: cfg.ttsVoice, input: text, response_format: 'mp3' }),
-        signal,
-      });
-      return res.arrayBuffer();
     },
 
     async listModels() {

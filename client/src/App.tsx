@@ -7,9 +7,11 @@ import { useTimers } from './hooks/useTimers';
 import { useServerStatus } from './hooks/useServerStatus';
 import { usePreferences } from './hooks/usePreferences';
 import { useBrowserModelSync, useLocalModel } from './hooks/useLocalModel';
-import { useDeviceSpeechSync } from './hooks/useDeviceSpeech';
+import { useDeviceSpeech, useDeviceSpeechSync } from './hooks/useDeviceSpeech';
 import { download, modelSize, UNSUPPORTED } from './lib/localModel';
-import { resolveEngine } from './lib/preferences';
+import { resolveEngine, resolveVoice, speaksEnglish, voiceInUse } from './lib/preferences';
+import { deviceCanRunSpeech, downloadDeviceModel } from './lib/deviceSpeech';
+import { SPEAK_MODEL } from './lib/deviceModels';
 import type { ClientAction } from './lib/chat';
 import { formatDuration } from './lib/conversationLog';
 import { resetSession } from './lib/session';
@@ -71,16 +73,22 @@ export default function App() {
   const inBrowser = status.browserModel !== null;
   useBrowserModelSync(status.browserModel);
   const listenWith = resolveEngine(prefs.listenWith, status.audio);
-  const speakWith = resolveEngine(prefs.speakWith, status.audio);
-  useDeviceSpeechSync(listenWith === 'device' ? prefs.deviceListenModel : null, speakWith === 'device');
+  // Kokoro on this device is Novaa's voice; on "auto" the browser's voice fills in until it's downloaded
+  const wantedVoice = resolveVoice(prefs.speakWith, deviceCanRunSpeech, speaksEnglish(navigator.language));
+  useDeviceSpeechSync(listenWith === 'device' ? prefs.deviceListenModel : null, wantedVoice === 'device');
+  const deviceSpeech = useDeviceSpeech();
+  const speakWith = voiceInUse(prefs.speakWith, wantedVoice, deviceSpeech.speak.status === 'ready');
 
   // Tells first-time users what's missing before they tap and nothing happens
+  const openSettings = { label: 'Open settings', run: () => openPanel('settings') };
   const setupHint = ((): Hint | null => {
     if (status.reachable === false) return { text: "Can't reach the Novaa server. Start it with npm run dev." };
     if (!status.reachable) return null;
-    const openSettings = { label: 'Open settings', run: () => openPanel('settings') };
     if (!status.chat) return { text: status.missing ?? 'Novaa is not connected to an AI yet.', action: openSettings };
-    if (!inBrowser) return null;
+    return (inBrowser ? browserModelHint() : null) ?? voiceHint();
+  })();
+
+  function browserModelHint(): Hint | null {
     switch (local.status) {
       case 'unsupported':
         return { text: UNSUPPORTED, action: openSettings };
@@ -99,7 +107,24 @@ export default function App() {
       default:
         return null;
     }
-  })();
+  }
+
+  /** On "auto", offers Kokoro's download; the browser's voice speaks until then. */
+  function voiceHint(): Hint | null {
+    if (prefs.speakWith !== 'auto' || wantedVoice !== 'device') return null;
+    const voice = deviceSpeech.speak;
+    switch (voice.status) {
+      case 'not-downloaded':
+        return {
+          text: `Get Novaa's own voice: download it once (${SPEAK_MODEL.size}) and it runs on this computer, even offline. Until then, your browser's voice speaks.`,
+          action: { label: 'Download', run: () => void downloadDeviceModel('speak') },
+        };
+      case 'loading':
+        return { text: `Getting Novaa's voice ready… ${Math.round(voice.progress * 100)}%`, progress: voice.progress };
+      default:
+        return null;
+    }
+  }
 
   const { add: addTimer } = timers;
   const { add: addToLog } = log;

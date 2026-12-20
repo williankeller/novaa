@@ -45,7 +45,7 @@ const s = settings.current();
 const caps = settings.capabilities();
 logger.info(
   caps.chat
-    ? `AI: ${s.provider} (${s.chatModel})${caps.audio ? '' : ' · speech runs in the browser'}`
+    ? `AI: ${s.provider} (${s.chatModel})${caps.audio ? '' : ' · speech recognition runs in the browser'}`
     : `Not connected to an AI yet: ${caps.missing}`,
 );
 

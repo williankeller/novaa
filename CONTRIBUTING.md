@@ -20,8 +20,8 @@ Open `http://localhost:5173/?debug=true` to see what the pipeline is doing. Test
 ## Where things live
 
 - **How the orb looks**: `client/src/engine/states.ts` holds each state's colors, size and wave settings. `renderer.ts` draws them. Speeds are tuned per 60fps frame, and the engine scales them to the real refresh rate.
-- **The voice loop**: `client/src/hooks/useVoicePipeline.ts` (hands-free, push-to-talk, interrupts). Speech-to-text: `useWhisperRecorder.ts` (OpenAI, with silence detection) or `useSpeechRecognizer.ts` (browser). Text-to-speech: `client/src/lib/speechPlayer.ts` (OpenAI) or `speaker.ts` (browser voices).
-- **Settings**: `server/src/settings.ts` (provider, model, voice, personality) and `client/src/components/SettingsTab.tsx`. Per-device choices live in `client/src/lib/preferences.ts`.
+- **The voice loop**: `client/src/hooks/useVoicePipeline.ts` (hands-free, push-to-talk, interrupts). Speech-to-text: `useWhisperRecorder.ts` (OpenAI, with silence detection) or `useSpeechRecognizer.ts` (browser). Text-to-speech: `client/src/lib/speechPlayer.ts` (Kokoro on this device) or `speaker.ts` (browser voices).
+- **Settings**: `server/src/settings.ts` (provider, model, personality) and `client/src/components/SettingsTab.tsx`. Per-device choices live in `client/src/lib/preferences.ts`.
 - **Text chat and the panel**: `client/src/hooks/useTextChat.ts`, `client/src/components/ChatPanel.tsx`. Voice and text both write to one log (`useConversationLog.ts`).
 - **Tools and memory**: `server/src/tools.ts` (add new abilities here, and tests in `server/test/units.test.ts`) and `server/src/memories.ts`.
 - **Personality**: `server/src/prompt.ts`. **Routes**: `server/src/app.ts`. **OpenAI calls**: `server/src/openai.ts`.
