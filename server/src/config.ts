@@ -31,8 +31,6 @@ export const config = {
     .filter(Boolean),
   chatModel: process.env.NOVA_CHAT_MODEL || '',
   transcribeModel: process.env.NOVA_TRANSCRIBE_MODEL || 'whisper-1',
-  ttsModel: process.env.NOVA_TTS_MODEL || 'tts-1',
-  ttsVoice: process.env.NOVA_TTS_VOICE || 'nova',
   /** ISO-639-1 code (e.g. "en"). Empty = let the model auto-detect. */
   language: process.env.NOVA_LANGUAGE || '',
   memoryTtlMinutes: Number(process.env.NOVA_MEMORY_TTL_MINUTES) || 30,

@@ -10,14 +10,7 @@ import { OpenAIError, type ChatMessage, type OpenAIClient, type ToolCall } from 
 import { buildSystemPrompt, GREET_FIRST, GREET_RETURNING, type ChatMode } from './prompt.js';
 import { SentenceSplitter } from './sentences.js';
 import { emptyToolbox, type Toolbox } from './tools.js';
-import {
-  BROWSER_MODELS,
-  OPENAI_VOICES,
-  PERSONALITIES,
-  PROVIDERS,
-  SettingsError,
-  type SettingsStore,
-} from './settings.js';
+import { BROWSER_MODELS, PERSONALITIES, PROVIDERS, SettingsError, type SettingsStore } from './settings.js';
 
 export const NOVA_STATES = ['idle', 'listening', 'thinking', 'speaking'] as const;
 export type NovaState = (typeof NOVA_STATES)[number];
@@ -125,7 +118,9 @@ export function createApp({
 
   const requireAudio: RequestHandler = (_req, res, next) => {
     if (!settings.capabilities().audio) {
-      res.status(503).json({ error: 'Server speech needs an OpenAI API key. Your browser can handle speech instead.' });
+      res
+        .status(503)
+        .json({ error: 'Server speech recognition needs an OpenAI API key. Your browser can listen instead.' });
       return;
     }
     next();
@@ -168,14 +163,13 @@ export function createApp({
     });
   });
 
-  // Settings tab: provider, model, voice, personality. The API key is write-only.
+  // Settings tab: provider, model, personality. The API key is write-only.
   const settingsView = () => ({
     settings: settings.publicView(),
     capabilities: settings.capabilities(),
     options: {
       providers: PROVIDERS,
       personalities: PERSONALITIES,
-      voices: OPENAI_VOICES,
       browserModels: BROWSER_MODELS,
     },
   });
@@ -419,25 +413,6 @@ export function createApp({
         logger.error('/api/chat failed mid-stream:', err instanceof Error ? err.message : err);
         res.end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }) + '\n');
       }
-    }
-  });
-
-  app.post('/api/tts', requireAudio, async (req, res) => {
-    const text = req.body?.text;
-    if (typeof text !== 'string' || !text.trim()) {
-      res.status(400).json({ error: 'Missing "text" field' });
-      return;
-    }
-    const abort = new AbortController();
-    res.on('close', () => {
-      if (!res.writableEnded) abort.abort();
-    });
-    try {
-      const audio = await openai.speech(text, abort.signal);
-      res.set('Content-Type', 'audio/mpeg');
-      res.send(Buffer.from(audio));
-    } catch (err) {
-      if (!abort.signal.aborted) sendError(res, err, logger, '/api/tts');
     }
   });
 

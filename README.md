@@ -41,7 +41,7 @@ The orb has four states, and it morphs smoothly between them:
 - **Remember you.** Novaa keeps long-term memories ("Lives in Lisbon", "Has a cat called Miso") and uses them in later conversations, including how it greets you. The **Memory** tab lists everything it remembers so you can delete any of it, or you can just say "forget that".
 - **Check the weather** for any city through [Open-Meteo](https://open-meteo.com/) (free, no key).
 - **Set timers.** "Set a 10 minute timer for the pasta" shows a countdown and chimes when it's done.
-- **Make it yours.** The **Settings** tab switches between OpenAI, Ollama, other providers and an AI that runs right in your browser, picks the model and voice, and sets a personality (warm, calm, playful or concise) plus your own instructions. No `.env` editing needed.
+- **Make it yours.** The **Settings** tab switches between OpenAI, Ollama, other providers and an AI that runs right in your browser, picks the model and voice (Kokoro on your computer or your browser's own), and sets a personality (warm, calm, playful or concise) plus your own instructions. No `.env` editing needed.
 
 | Shortcut                                | Does                                               |
 | --------------------------------------- | -------------------------------------------------- |
@@ -65,8 +65,10 @@ Open **http://localhost:5173**, press <kbd>/</kbd> and open **Settings** to conn
 
 - **Free and private, with [Ollama](https://ollama.com):** install it, run `ollama pull llama3.2`, then pick **Ollama** in Settings. Everything runs on your computer, with no key and no account. Your browser handles speech (Chrome, Edge or Safari).
 - **Nothing to install, in your browser:** pick **In browser** in Settings and download the model once (Llama 3.2 3B, 2.3 GB, or Qwen 2.5 1.5B, 1 GB). It runs on your graphics card with [WebLLM](https://github.com/mlc-ai/web-llm), so it needs WebGPU (Chrome or Edge on a computer). Small models don't use tools (timers, weather, remembering). On a public site (`NOVA_PROVIDER=browser`), each visitor runs the AI on their own device and your server pays nothing for it.
-- **Best quality, with OpenAI:** paste an [OpenAI API key](https://platform.openai.com/api-keys). This adds Whisper speech recognition and Novaa's own voice.
+- **Best quality, with OpenAI:** paste an [OpenAI API key](https://platform.openai.com/api-keys). This adds Whisper speech recognition.
 - **Anything else OpenAI-compatible** (LM Studio, OpenRouter, Groq, Azure…): pick **Other** and enter its address, key and model.
+
+Novaa's voice is [Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX), made right on your computer: download it once (about 95 MB) from the hint on the page or in Settings, and it works offline. Until then, and for languages other than English, your browser's own voices speak. (OpenAI's voices were removed because OpenAI shuts off its text-to-speech models on January 6, 2027.)
 
 Then tap the orb (or press <kbd>Space</kbd>) and talk. Once Novaa finishes speaking it listens again automatically, so you can just keep talking. Tap again to stop.
 
@@ -76,7 +78,7 @@ Add `?debug=true` to the URL to see the transcript, the reply and what the pipel
 
 The Settings tab covers the everyday options. For the rest, copy [`server/.env.example`](server/.env.example) to `server/.env`. It documents every option:
 
-- **Starting setup:** `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `NOVA_PROVIDER`, `NOVA_CHAT_MODEL`, `NOVA_TTS_VOICE` set the defaults. Changes made in the Settings tab are saved to `server/data/settings.json` and take priority.
+- **Starting setup:** `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `NOVA_PROVIDER`, `NOVA_CHAT_MODEL` set the defaults. Changes made in the Settings tab are saved to `server/data/settings.json` and take priority.
 - **Language:** auto-detected by default. Set `NOVA_LANGUAGE=pt` (or similar) to force one.
 - **Memory:** long-term memories are saved to `server/data/memories.json`, on your machine only. Turn them off with `NOVA_LONG_TERM_MEMORY=false`.
 - **Tools:** weather, timers and memory use the model's function calling. Models that don't support it are detected and simply chat without tools. `NOVA_TOOLS=false` turns tools off everywhere.
@@ -101,10 +103,10 @@ client/   React 19 + Vite + TypeScript
   src/engine/      Canvas 2D renderer: states, easing, waves
   src/hooks/       Voice pipeline (push-to-talk, interrupts), text chat, OpenAI and browser speech recognition, timers
   src/components/  Orb, chat panel (Chat + Memory tabs), notices
-  src/lib/         Speech players (OpenAI and browser voices), voice activity, chat stream, API helpers
+  src/lib/         Speech players (Kokoro and browser voices), voice activity, chat stream, API helpers
 server/   Node + Express + Socket.io
-  src/app.ts       Routes: /api/transcribe, /api/chat (streamed, runs tools), /api/tts, /api/memories, /api/settings, /api/state
-  src/settings.ts  Provider, model, voice and personality, editable from the Settings tab
+  src/app.ts       Routes: /api/transcribe, /api/chat (streamed, runs tools), /api/memories, /api/settings, /api/state
+  src/settings.ts  Provider, model and personality, editable from the Settings tab
   src/tools.ts     What Novaa can do: remember, forget, get_weather, set_timer
   src/memories.ts  Long-term memory, saved as JSON
   src/prompt.ts    Novaa's personality

@@ -7,7 +7,6 @@ export interface ServerSettings {
   provider: Provider;
   baseUrl: string;
   chatModel: string;
-  ttsVoice: string;
   personality: string;
   customInstructions: string;
   hasKey: boolean;
@@ -17,12 +16,12 @@ export interface ServerSettings {
 export interface SettingsView {
   settings: ServerSettings;
   capabilities: { chat: boolean; inBrowser: boolean; audio: boolean; missing: string | null };
-  options: { providers: Provider[]; personalities: string[]; voices: string[]; browserModels: string[] };
+  options: { providers: Provider[]; personalities: string[]; browserModels: string[] };
 }
 
 export type SettingsPatch = Partial<Omit<ServerSettings, 'hasKey' | 'editable'>> & { apiKey?: string };
 
-/** The server's settings (provider, model, voice, personality), read and saved through the API. */
+/** The server's settings (provider, model, personality), read and saved through the API. */
 export function useServerSettings(onSaved: () => void) {
   const [view, setView] = useState<SettingsView | null>(null);
   const [error, setError] = useState<string | null>(null);

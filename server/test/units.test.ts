@@ -84,8 +84,6 @@ const cfg = {
   baseUrl: 'https://api.openai.com/v1',
   chatModel: 'm',
   transcribeModel: 't',
-  ttsModel: 's',
-  ttsVoice: 'v',
   language: '',
 };
 
@@ -260,8 +258,6 @@ const env = (over: Partial<EnvSettings> = {}): EnvSettings => ({
   provider: '',
   chatModel: '',
   transcribeModel: 'whisper-1',
-  ttsModel: 'tts-1',
-  ttsVoice: 'nova',
   language: '',
   public: false,
   ...over,
@@ -297,12 +293,10 @@ test('settings validate input and persist across restarts', () => {
   assert.throws(() => store.update({ provider: 'skynet' }), /Provider must be one of/);
   assert.throws(() => store.update({ baseUrl: 'not a url' }), /full URL/);
   assert.throws(() => store.update({ baseUrl: 'file:///etc/passwd' }), /http/);
-  assert.throws(() => store.update({ ttsVoice: 'darth' }), /Unknown voice/);
-  store.update({ personality: 'playful', ttsVoice: 'coral', customInstructions: '  Be brief.  ' });
+  store.update({ personality: 'playful', customInstructions: '  Be brief.  ' });
 
   const reloaded = new SettingsStore(env({ openaiApiKey: 'sk-env' }), file);
   assert.equal(reloaded.current().personality, 'playful');
-  assert.equal(reloaded.current().ttsVoice, 'coral');
   assert.equal(reloaded.current().customInstructions, 'Be brief.');
   assert.equal(reloaded.current().apiKey, 'sk-env');
 });

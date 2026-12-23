@@ -11,7 +11,7 @@ import { watchForSpeech } from '../lib/voiceActivity';
 import { preloadSpeechDetector } from '../lib/vad';
 import type { NovaStateName } from '../engine/states';
 import type { ConversationLog } from './useConversationLog';
-import type { ResolvedEngine } from '../lib/preferences';
+import type { ResolvedEngine, ResolvedVoice } from '../lib/preferences';
 
 export type PipelinePhase = NovaStateName;
 
@@ -47,7 +47,7 @@ export interface VoicePipelineOptions {
   /** Runs things tools ask for, like starting a timer. */
   onAction: (action: ClientAction) => void;
   /** Who turns speech into text, and text into speech. */
-  engines: { listen: ResolvedEngine; speak: ResolvedEngine };
+  engines: { listen: ResolvedEngine; speak: ResolvedVoice };
   /** Browser voice name, when the browser speaks. */
   browserVoice: string;
   /** Kokoro voice, when this device speaks. */
@@ -309,7 +309,7 @@ export function useVoicePipeline(options: VoicePipelineOptions): VoicePipeline {
   };
 }
 
-/** The voice the person picked: OpenAI's, the browser's, or Kokoro on this device. */
+/** The voice the person picked: Kokoro on this device, or the browser's. */
 export function createSpeaker(
   {
     engines,
@@ -318,12 +318,7 @@ export function createSpeaker(
   }: Pick<VoicePipelineOptions, 'engines' | 'browserVoice' | 'deviceVoice'>,
   onFirstAudio: () => void,
 ): Speaker {
-  switch (engines.speak) {
-    case 'browser':
-      return new BrowserSpeaker(onFirstAudio, browserVoice);
-    case 'device':
-      return new SpeechPlayer(onFirstAudio, deviceVoice(kokoroVoice));
-    default:
-      return new SpeechPlayer(onFirstAudio);
-  }
+  return engines.speak === 'device'
+    ? new SpeechPlayer(onFirstAudio, deviceVoice(kokoroVoice))
+    : new BrowserSpeaker(onFirstAudio, browserVoice);
 }

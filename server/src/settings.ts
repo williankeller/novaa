@@ -1,5 +1,5 @@
-// Settings people change from the Settings tab: which AI to use, its model,
-// Novaa's voice and personality. Starts from server/.env and saves changes
+// Settings people change from the Settings tab: which AI to use, its model
+// and Novaa's personality. Starts from server/.env and saves changes
 // to server/data/settings.json, so they survive restarts.
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -11,19 +11,6 @@ export type Provider = (typeof PROVIDERS)[number];
 
 export const PERSONALITIES = ['warm', 'calm', 'playful', 'concise'] as const;
 export type Personality = (typeof PERSONALITIES)[number];
-
-export const OPENAI_VOICES = [
-  'alloy',
-  'ash',
-  'ballad',
-  'coral',
-  'echo',
-  'fable',
-  'nova',
-  'onyx',
-  'sage',
-  'shimmer',
-] as const;
 
 /**
  * Models that run inside the visitor's browser (WebLLM, on WebGPU). The browser
@@ -52,8 +39,6 @@ export interface Settings {
   baseUrl: string;
   chatModel: string;
   transcribeModel: string;
-  ttsModel: string;
-  ttsVoice: string;
   language: string;
   personality: Personality;
   customInstructions: string;
@@ -64,7 +49,6 @@ export interface PublicSettings {
   provider: Provider;
   baseUrl: string;
   chatModel: string;
-  ttsVoice: string;
   personality: Personality;
   customInstructions: string;
   hasKey: boolean;
@@ -77,7 +61,6 @@ export interface SettingsPatch {
   apiKey?: unknown;
   baseUrl?: unknown;
   chatModel?: unknown;
-  ttsVoice?: unknown;
   personality?: unknown;
   customInstructions?: unknown;
 }
@@ -88,13 +71,16 @@ export interface Capabilities {
   chat: boolean;
   /** The model runs in the browser, not through the server. */
   inBrowser: boolean;
-  /** Server-side speech-to-text and text-to-speech (OpenAI audio). Otherwise the browser does it. */
+  /**
+   * Server-side speech-to-text (OpenAI Whisper). Otherwise the browser or this device does it.
+   * Novaa's voice is always made in the browser: Kokoro on this device, or the browser's own voices.
+   */
   audio: boolean;
   /** Why chat isn't ready, in words a person can act on. */
   missing: string | null;
 }
 
-type Saved = Partial<Omit<Settings, 'transcribeModel' | 'ttsModel' | 'language'>>;
+type Saved = Partial<Omit<Settings, 'transcribeModel' | 'language'>>;
 
 export class SettingsError extends Error {}
 
@@ -115,15 +101,7 @@ export function guessProvider(env: Pick<Config, 'provider' | 'openaiBaseUrl'>): 
 
 export type EnvSettings = Pick<
   Config,
-  | 'openaiApiKey'
-  | 'openaiBaseUrl'
-  | 'provider'
-  | 'chatModel'
-  | 'transcribeModel'
-  | 'ttsModel'
-  | 'ttsVoice'
-  | 'language'
-  | 'public'
+  'openaiApiKey' | 'openaiBaseUrl' | 'provider' | 'chatModel' | 'transcribeModel' | 'language' | 'public'
 >;
 
 export class SettingsStore {
@@ -159,8 +137,6 @@ export class SettingsStore {
       baseUrl: (s.baseUrl || (fromEnv ? this.env.openaiBaseUrl : '') || DEFAULT_BASE_URL[provider]).replace(/\/+$/, ''),
       chatModel: pickModel(provider, s.chatModel || (fromEnv ? this.env.chatModel : '')),
       transcribeModel: this.env.transcribeModel,
-      ttsModel: this.env.ttsModel,
-      ttsVoice: isOneOf(OPENAI_VOICES, s.ttsVoice) ? s.ttsVoice : this.env.ttsVoice,
       language: this.env.language,
       personality: isOneOf(PERSONALITIES, s.personality) ? s.personality : 'warm',
       customInstructions: s.customInstructions ?? '',
@@ -173,7 +149,6 @@ export class SettingsStore {
       provider: s.provider,
       baseUrl: s.baseUrl,
       chatModel: s.chatModel,
-      ttsVoice: s.ttsVoice,
       personality: s.personality,
       customInstructions: s.customInstructions,
       hasKey: Boolean(s.apiKey),
@@ -245,10 +220,6 @@ export class SettingsStore {
       }
       if (model) next.chatModel = model;
       else delete next.chatModel;
-    }
-    if (patch.ttsVoice !== undefined) {
-      if (!isOneOf(OPENAI_VOICES, patch.ttsVoice)) throw new SettingsError('Unknown voice.');
-      next.ttsVoice = patch.ttsVoice;
     }
     if (patch.personality !== undefined) {
       if (!isOneOf(PERSONALITIES, patch.personality)) throw new SettingsError('Unknown personality.');

@@ -1,23 +1,10 @@
 import { createAnalyser, type AudioAnalyser } from './audio';
-import { errorFrom } from './api';
 import type { Speaker } from './speaker';
 import { speakable } from './speakable';
 import { synthesize } from './deviceSpeech';
 
 /** Makes one sentence of audio. */
 export type VoiceSource = (text: string, ctx: AudioContext, signal: AbortSignal) => Promise<AudioBuffer>;
-
-/** OpenAI's voices, through the server. */
-export const serverVoice: VoiceSource = async (text, ctx, signal) => {
-  const res = await fetch('/api/tts', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
-    signal,
-  });
-  if (!res.ok) throw await errorFrom(res);
-  return ctx.decodeAudioData(await res.arrayBuffer());
-};
 
 /** Kokoro, running on this device. */
 export const deviceVoice =
@@ -30,7 +17,7 @@ export const deviceVoice =
   };
 
 /**
- * Speaks a reply sentence by sentence (OpenAI voices, or Kokoro on this device). Each sentence's audio is requested as
+ * Speaks a reply sentence by sentence (Kokoro on this device). Each sentence's audio is requested as
  * soon as it arrives (so later sentences load while earlier ones play), and
  * playback stays strictly in order through one shared analyser for the orb.
  */
@@ -46,7 +33,7 @@ export class SpeechPlayer implements Speaker {
 
   constructor(
     private readonly onFirstAudio: () => void,
-    private readonly voice: VoiceSource = serverVoice,
+    private readonly voice: VoiceSource,
   ) {
     this.node = this.ctx.createAnalyser();
     this.node.fftSize = 256;

@@ -40,7 +40,7 @@ test('countdown clock', () => {
   assert.equal(formatClock(-3), '0:00');
 });
 
-test('auto speech uses the server when it can, the browser otherwise', async () => {
+test('auto speech recognition uses the server when it can, the browser otherwise', async () => {
   const { resolveEngine } = await import('../src/lib/preferences');
   assert.equal(resolveEngine('auto', true), 'server');
   assert.equal(resolveEngine('auto', false), 'browser');

@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useModels, useServerSettings, type Provider, type SettingsView } from '../hooks/useServerSettings';
 import type { ServerStatus } from '../hooks/useServerStatus';
-import { resolveEngine, type Engine, type Preferences } from '../lib/preferences';
+import {
+  resolveEngine,
+  resolveVoice,
+  speaksEnglish,
+  type Engine,
+  type Preferences,
+  type VoiceEngine,
+} from '../lib/preferences';
 import { browserCanSpeak, browserVoices, type Speaker } from '../lib/speaker';
 import { browserCanListen } from '../hooks/useSpeechRecognizer';
 import { createSpeaker } from '../hooks/useVoicePipeline';
@@ -75,7 +82,7 @@ export default function SettingsTab({ status, onSaved, prefs, setPrefs }: Settin
 
       {view && view.settings.editable && <Connection view={view} saving={saving} save={save} />}
 
-      <VoiceSection view={view} status={status} prefs={prefs} setPrefs={setPrefs} save={save} />
+      <VoiceSection status={status} prefs={prefs} setPrefs={setPrefs} />
 
       {view && view.settings.editable && <Personality view={view} saving={saving} save={save} />}
     </div>
@@ -367,29 +374,23 @@ function ConnectionStatus({
 }
 
 function VoiceSection({
-  view,
   status,
   prefs,
   setPrefs,
-  save,
 }: {
-  view: SettingsView | null;
   status: ServerStatus;
   prefs: Preferences;
   setPrefs: (patch: Partial<Preferences>) => void;
-  save: Save;
 }) {
   const listenWith = resolveEngine(prefs.listenWith, status.audio);
-  const speakWith = resolveEngine(prefs.speakWith, status.audio);
+  const speakWith = resolveVoice(prefs.speakWith, deviceCanRunSpeech, speaksEnglish(navigator.language));
   const voices = useBrowserVoices();
   const [preview, setPreview] = useState<Speaker | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
 
   // On-device speech only where it can run (or when it's already chosen)
-  const engineOptions = (current: Engine): [Engine, string][] =>
-    (['auto', 'server', 'browser', 'device'] as Engine[])
-      .filter((e) => e !== 'device' || deviceCanRunSpeech || current === 'device')
-      .map((e) => [e, ENGINE_LABELS[e]]);
+  const engineOptions = <E extends Engine>(all: E[], current: E): [E, string][] =>
+    all.filter((e) => e !== 'device' || deviceCanRunSpeech || current === 'device').map((e) => [e, ENGINE_LABELS[e]]);
 
   const playPreview = async () => {
     preview?.stop();
@@ -424,7 +425,7 @@ function VoiceSection({
         <Segmented
           label="Speech recognition"
           value={prefs.listenWith}
-          options={engineOptions(prefs.listenWith)}
+          options={engineOptions(['auto', 'server', 'browser', 'device'], prefs.listenWith)}
           onChange={(listenWith) => setPrefs({ listenWith })}
         />
       </div>
@@ -451,28 +452,17 @@ function VoiceSection({
         <Segmented
           label="Speech voice"
           value={prefs.speakWith}
-          options={engineOptions(prefs.speakWith)}
+          options={engineOptions<VoiceEngine>(['auto', 'browser', 'device'], prefs.speakWith)}
           onChange={(speakWith) => setPrefs({ speakWith })}
         />
       </div>
 
-      {speakWith === 'server' && view ? (
-        <label className="settings-field">
-          <span>OpenAI voice</span>
-          <select
-            value={view.settings.ttsVoice}
-            disabled={!view.settings.editable}
-            onChange={(e) => void save({ ttsVoice: e.target.value })}
-          >
-            {view.options.voices.map((v) => (
-              <option key={v} value={v}>
-                {v[0].toUpperCase() + v.slice(1)}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : speakWith === 'device' ? (
-        <DeviceSpeak voice={prefs.deviceVoice} onChange={(deviceVoice) => setPrefs({ deviceVoice })} />
+      {speakWith === 'device' ? (
+        <DeviceSpeak
+          voice={prefs.deviceVoice}
+          onChange={(deviceVoice) => setPrefs({ deviceVoice })}
+          auto={prefs.speakWith === 'auto'}
+        />
       ) : (
         speakWith === 'browser' &&
         (browserCanSpeak ? (
@@ -544,12 +534,13 @@ function DeviceListen({ model, onChange }: { model: ListenModel; onChange: (m: L
   );
 }
 
-/** Novaa's voice made on this device by Kokoro. Optional, since it's a sizable download. */
-function DeviceSpeak({ voice, onChange }: { voice: string; onChange: (v: string) => void }) {
+/** Novaa's voice made on this device by Kokoro: the default, once it's downloaded. */
+function DeviceSpeak({ voice, onChange, auto }: { voice: string; onChange: (v: string) => void; auto: boolean }) {
   return (
     <div className="settings-form">
       <p className="settings-hint">
         {SPEAK_MODEL.name}: {SPEAK_MODEL.blurb} Downloads once ({SPEAK_MODEL.size}), then works offline.
+        {auto && " Until it's downloaded, your browser's voice speaks."}
       </p>
       <label className="settings-field">
         <span>Voice</span>
